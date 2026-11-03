@@ -115,19 +115,21 @@ public final class Main extends PluginBase implements Listener {
         String[] names=suggested.stream().filter(name->name.equals(name.toLowerCase(Locale.ROOT))).toArray(String[]::new);
         Command registered=(Command)getCommand("world");
         if(registered==null)return;
-        registered.getCommandParameters().clear();
+        // Built aside and swapped in whole: the network thread encodes the command list at any moment, and a half-built map would leave enum references dangling.
+        var rebuiltParams = new java.util.HashMap<String, cn.nukkit.command.data.CommandParameter[]>();
         CommandParameter action=CommandParameter.newEnum("action",new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block"});
-        registered.addCommandParameters("action",new CommandParameter[]{action});
+        rebuiltParams.put("action",new CommandParameter[]{action});
         CommandParameter world=names.length==0?CommandParameter.newType("world",CommandParamType.STRING):CommandParameter.newEnum("world",new cn.nukkit.command.data.CommandEnum("Worlds",names));
-        registered.addCommandParameters("mount",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"mount"}),world});
-        registered.addCommandParameters("unmount",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"unmount"}),world});
-        registered.addCommandParameters("rename",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"rename"}),world,CommandParameter.newType("new_name",CommandParamType.STRING),CommandParameter.newEnum("link_mode",true,new cn.nukkit.command.data.CommandEnum("LinkMode",new String[]{"--link","--no-link"}))});
-        registered.addCommandParameters("confirm",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"confirm"}),CommandParameter.newType("delay_seconds",true,CommandParamType.INT)});
-        registered.addCommandParameters("resend",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"resend"}),CommandParameter.newType("radius",true,CommandParamType.INT)});
-        registered.addCommandParameters("block",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"block"}),world,CommandParameter.newType("x",CommandParamType.INT),CommandParameter.newType("y",CommandParamType.INT),CommandParameter.newType("z",CommandParamType.INT),CommandParameter.newType("block",CommandParamType.STRING)});
+        rebuiltParams.put("mount",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"mount"}),world});
+        rebuiltParams.put("unmount",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"unmount"}),world});
+        rebuiltParams.put("rename",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"rename"}),world,CommandParameter.newType("new_name",CommandParamType.STRING),CommandParameter.newEnum("link_mode",true,new cn.nukkit.command.data.CommandEnum("LinkMode",new String[]{"--link","--no-link"}))});
+        rebuiltParams.put("confirm",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"confirm"}),CommandParameter.newType("delay_seconds",true,CommandParamType.INT)});
+        rebuiltParams.put("resend",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"resend"}),CommandParameter.newType("radius",true,CommandParamType.INT)});
+        rebuiltParams.put("block",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"block"}),world,CommandParameter.newType("x",CommandParamType.INT),CommandParameter.newType("y",CommandParamType.INT),CommandParameter.newType("z",CommandParamType.INT),CommandParameter.newType("block",CommandParamType.STRING)});
         for(String word:List.of("plan","check","clear","cancel","list","return","reload"))
-            registered.addCommandParameters(word,new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("Worlds"+Character.toUpperCase(word.charAt(0))+word.substring(1),word))});
-        registered.addCommandParameters("help",new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("WorldsHelp","help")),CommandParameter.newType("page",true,CommandParamType.INT)});
+            rebuiltParams.put(word,new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("Worlds"+Character.toUpperCase(word.charAt(0))+word.substring(1),word))});
+        rebuiltParams.put("help",new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("WorldsHelp","help")),CommandParameter.newType("page",true,CommandParamType.INT)});
+        registered.setCommandParameters(rebuiltParams);
     }
 
     /**
