@@ -165,7 +165,7 @@ final class WebMap implements Listener {
             workers = Executors.newFixedThreadPool(2, r -> { Thread thread = new Thread(r, "tokaWorlds-web"); thread.setDaemon(true); return thread; });
             server.setExecutor(workers);
             server.createContext("/", this::handle);
-            cache = new TileCache(plugin.getDataFolder().toPath().resolve("map-cache2"));
+            cache = new TileCache(TileCache.folder(plugin.getDataFolder().toPath()));
             server.start();
             stopped = false;
             plugin.getServer().getPluginManager().registerEvents(this, plugin);

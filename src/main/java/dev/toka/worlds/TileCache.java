@@ -33,6 +33,18 @@ final class TileCache {
 
     TileCache(Path root) { this.root = root; }
 
+    /**
+     * Where the tiles are kept: always map-cache. Tiles drawn into map-cache2 by an earlier version are moved back under
+     * that name; what was there before is set aside as map-cache-old, nothing is deleted.
+     */
+    static Path folder(Path data) throws IOException {
+        Path folder = data.resolve("map-cache"), second = data.resolve("map-cache2");
+        if (!Files.isDirectory(second)) return folder;
+        if (Files.exists(folder)) Files.move(folder, data.resolve("map-cache-old"));
+        Files.move(second, folder);
+        return folder;
+    }
+
     private Region region(String world, int x, int z) throws IOException {
         Path file = root.resolve(world).resolve((x >> 5) + "." + (z >> 5) + ".bin");
         Region region = regions.get(file);
