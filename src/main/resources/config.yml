@@ -119,7 +119,7 @@ web:
     entry: "zh_hant.otf.woff2"
   # 畫地圖時每個 tick 處理幾個區塊。
   chunks-per-tick: 2
-  # 畫好的地圖存在 map-cache/。會把已載入世界已產生的區塊全部畫完（出生點往外），有玩家在線時放慢五倍。
+  # 畫好的地圖存在 map-cache2/。會把已載入世界已產生的區塊全部畫完（出生點往外），有玩家在線時放慢五倍。
   cache:
     fill: true
     radius-chunks: 128

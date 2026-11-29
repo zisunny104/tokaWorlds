@@ -165,7 +165,7 @@ final class WebMap implements Listener {
             workers = Executors.newFixedThreadPool(2, r -> { Thread thread = new Thread(r, "tokaWorlds-web"); thread.setDaemon(true); return thread; });
             server.setExecutor(workers);
             server.createContext("/", this::handle);
-            cache = new TileCache(plugin.getDataFolder().toPath().resolve("map-cache"));
+            cache = new TileCache(plugin.getDataFolder().toPath().resolve("map-cache2"));
             server.start();
             stopped = false;
             plugin.getServer().getPluginManager().registerEvents(this, plugin);
@@ -468,6 +468,12 @@ final class WebMap implements Listener {
         int[] north = new int[16];
         for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
             int y = chunk.getHighestBlockAt(x, z);
+            // Seen from above, a world with a roof (bedrock on top, as in the nether) is all roof: look under it.
+            if (y > bottom && chunk.getBlockId(x, y, z) == Block.BEDROCK) {
+                int under = y;
+                while (under > bottom && chunk.getBlockId(x, under, z) != 0) under--;
+                if (under > bottom) y = under;
+            }
             byte[] color = null;
             // Air, glass and other blocks without a map colour show what is under them.
             for (; y >= bottom; y--) {
