@@ -101,7 +101,6 @@ final class Regen implements Listener {
         }
         if (radius < 0 || radius > MAX_RADIUS) throw new IllegalArgumentException(t("err.regen.radius", MAX_RADIUS));
         String world = player.getLevel().getFolderName();
-        if (add && !maintained(world)) throw new IllegalStateException(t("err.regen.notMaintained"));
         JsonObject all = state.getAsJsonObject("marks");
         JsonObject marks = all.has(world) ? all.getAsJsonObject(world) : new JsonObject();
         int cx = player.getFloorX() >> 4, cz = player.getFloorZ() >> 4;
@@ -194,16 +193,20 @@ final class Regen implements Listener {
 
     /** /world regen <世界>：預覽；/world regen confirm：執行最後一次預覽 */
     void regen(CommandSender sender, String[] args) throws Exception {
-        if (args.length < 2 || args.length > 3) throw new IllegalArgumentException(t("err.usage.regen"));
+        if (args.length > 3) throw new IllegalArgumentException(t("err.usage.regen"));
+        if (args.length < 2 || args[1].equalsIgnoreCase("status")) {
+            sender.sendMessage(status());
+            return;
+        }
         String action = args[1].toLowerCase(java.util.Locale.ROOT);
-        if (action.equals("status") || action.equals("pause") || action.equals("resume") || action.equals("cancel")) {
+        if (action.equals("pause") || action.equals("resume") || action.equals("cancel")) {
             control(sender, action);
             return;
         }
         if (action.equals("confirm")) {
             int delay = args.length == 3 ? Integer.parseInt(args[2]) : 0;
             if (delay < 0 || delay > 86_400) throw new IllegalArgumentException(t("err.delayRange"));
-            if (job != null) throw new IllegalStateException(t("err.regen.running"));
+            if (job != null || restoring != null) throw new IllegalStateException(t("err.regen.running"));
             Plan plan = plans.remove(sender.getName());
             if (plan == null || System.currentTimeMillis() - plan.createdAt() > 120_000L) throw new IllegalStateException(t("err.regen.noPlan"));
             if (!maintained(plan.world())) throw new IllegalStateException(t("err.regen.notMaintained"));
@@ -254,12 +257,16 @@ final class Regen implements Listener {
 
     private Job job;
 
+    /** The world a restore is writing into, or null. */
+    private String restoring;
+
     private void schedule(CommandSender sender, Plan plan, int delay) {
+        if (job != null || restoring != null) throw new IllegalStateException(t("err.regen.running"));
         job = new Job(sender, plan);
         job.handle = plugin.getServer().getScheduler().scheduleDelayedRepeatingTask(plugin, job, Math.max(1, delay * 20), 1);
     }
 
-    private void control(CommandSender sender, String action) {
+    void control(CommandSender sender, String action) {
         if (job == null) throw new IllegalStateException(t("err.regen.noJob"));
         if (action.equals("cancel")) job.finish("msg.regen.cancelled");
         else if (action.equals("pause")) job.paused = true;
@@ -333,7 +340,10 @@ final class Regen implements Listener {
             level = target;
         }
 
+        private int ticks;
+
         @Override public void run() {
+            if (ticks++ % 20 == 0) bar(status());
             if (paused) return;
             try {
                 if (level == null) {
@@ -363,7 +373,7 @@ final class Regen implements Listener {
                     state.getAsJsonObject("marks").getAsJsonObject(plan.world()).remove(chunk[0] + "," + chunk[1]);
                     left.poll();
                     done++;
-                    if (done % 100 == 0) sender.sendMessage(t("msg.regen.progress", done, total));
+                    if (total >= 4 && done % (total / 4) == 0 && done < total) sender.sendMessage(t("msg.regen.progress", done, total));
                 }
                 if (left.isEmpty()) finish("msg.regen.done");
             } catch (Exception failure) {
@@ -376,6 +386,7 @@ final class Regen implements Listener {
         void finish(String message) {
             if (handle != null) handle.cancel();
             job = null;
+            if (id != null) bar(t("ui.regen.barDone", plan.world(), done, total));
             try {
                 if (out != null) out.close();
                 save();
@@ -391,6 +402,114 @@ final class Regen implements Listener {
         }
     }
 
+    private void bar(String text) {
+        for (Player player : plugin.getServer().getOnlinePlayers().values())
+            if (player.hasPermission("tokaWorlds.admin")) player.sendActionBar(text);
+    }
+
+    boolean running() { return job != null; }
+
+    boolean paused() { return job != null && job.paused; }
+
+    /** One line on what is being done right now. */
+    String status() {
+        if (restoring != null) return t("ui.regen.restoring", restoring);
+        if (job == null) return t("ui.regen.idle");
+        Plan plan = job.plan;
+        if (job.paused) return t("ui.regen.statusPaused", plan.world(), job.done, job.total);
+        Level waitingFor = plugin.getServer().getLevelByName(plan.world());
+        if (job.level == null && waitingFor != null && !waitingFor.getPlayers().isEmpty()) return t("ui.regen.statusWaiting", plan.world(), job.total);
+        return t("ui.regen.statusRunning", plan.world(), job.done, job.total, job.done * 100 / Math.max(1, job.total));
+    }
+
+    List<String> maintainedWorlds() {
+        List<String> names = new ArrayList<>();
+        state.getAsJsonArray("maintenance").forEach(e -> names.add(e.getAsString()));
+        return names;
+    }
+
+    /** Worlds with marked chunks and how many. */
+    java.util.Map<String, Integer> markCounts() {
+        java.util.Map<String, Integer> counts = new java.util.TreeMap<>();
+        for (var world : state.getAsJsonObject("marks").entrySet()) {
+            int size = world.getValue().getAsJsonObject().size();
+            if (size > 0) counts.put(world.getKey(), size);
+        }
+        return counts;
+    }
+
+    /** Deletes the marked chunks of a world, up to one batch, once it is empty; manually marked ones come first. */
+    void apply(CommandSender sender, String world) throws Exception {
+        JsonObject all = state.getAsJsonObject("marks");
+        if (!all.has(world) || all.getAsJsonObject(world).size() == 0) throw new IllegalStateException(t("msg.regen.none"));
+        Level level = loaded(world);
+        ChunkRecords.open(level);
+        int limit = plugin.getConfig().getInt("regen.max-chunks", 64);
+        List<int[]> chunks = new ArrayList<>();
+        List<String> claimIds = new ArrayList<>();
+        var marks = new ArrayList<>(all.getAsJsonObject(world).entrySet());
+        marks.sort(java.util.Comparator.comparing(m -> m.getValue().getAsJsonObject().has("auto")));
+        for (var mark : marks) {
+            if (chunks.size() >= limit) break;
+            String[] at = mark.getKey().split(",");
+            int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
+            boolean forced = !mark.getValue().getAsJsonObject().getAsJsonArray("claims").isEmpty();
+            JsonArray now = claims(world, x, z);
+            if (!now.isEmpty() && !forced) continue;
+            for (JsonElement claim : now) {
+                String id = claim.getAsJsonObject().get("id").getAsString();
+                if (!claimIds.contains(id)) claimIds.add(id);
+            }
+            chunks.add(new int[]{x, z});
+        }
+        if (chunks.isEmpty()) throw new IllegalStateException(t("msg.regen.none"));
+        schedule(sender, new Plan(world, chunks, claimIds, System.currentTimeMillis()), 0);
+        sender.sendMessage(t("msg.regen.applying", world, chunks.size(), all.getAsJsonObject(world).size() - chunks.size()));
+        if (!level.getPlayers().isEmpty()) sender.sendMessage(t("msg.regen.waiting", world));
+    }
+
+    record ProposalInfo(String id, String by, String world, int chunks, int claimed, String area) {}
+
+    List<ProposalInfo> proposals() throws Exception {
+        List<ProposalInfo> list = new ArrayList<>();
+        if (!state.has("proposals")) return list;
+        for (var entry : state.getAsJsonObject("proposals").entrySet()) {
+            JsonObject proposal = entry.getValue().getAsJsonObject();
+            String world = proposal.get("world").getAsString();
+            int withClaims = 0, minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+            for (JsonElement chunk : proposal.getAsJsonArray("chunks")) {
+                String[] at = chunk.getAsString().split(",");
+                int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
+                minX = Math.min(minX, x << 4); maxX = Math.max(maxX, (x << 4) + 15);
+                minZ = Math.min(minZ, z << 4); maxZ = Math.max(maxZ, (z << 4) + 15);
+                if (claimed(world, x, z)) withClaims++;
+            }
+            list.add(new ProposalInfo(entry.getKey(), proposal.get("by").getAsString(), world, proposal.getAsJsonArray("chunks").size(),
+                    withClaims, "X " + minX + "~" + maxX + "、Z " + minZ + "~" + maxZ));
+        }
+        return list;
+    }
+
+    /** Backup ids with the world each one belongs to, newest first. */
+    java.util.Map<String, String> backups() {
+        java.util.Map<String, String> found = new java.util.LinkedHashMap<>();
+        var root = plugin.getDataFolder().toPath().resolve("regen");
+        if (!java.nio.file.Files.isDirectory(root)) return found;
+        try (var folders = java.nio.file.Files.list(root)) {
+            for (var folder : folders.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                if (found.size() >= 10) break;
+                try (var in = new java.io.DataInputStream(java.nio.file.Files.newInputStream(folder.resolve("chunks.bin")))) {
+                    found.put(folder.getFileName().toString(), in.readUTF());
+                } catch (java.io.IOException unreadable) {
+                    plugin.getLogger().warning(t("log.regen.badBackup", folder.getFileName().toString()));
+                }
+            }
+        } catch (java.io.IOException failure) {
+            plugin.getLogger().error(t("log.regen.failed"), failure);
+        }
+        return found;
+    }
+
     void stop() {
         if (job != null) job.finish("msg.regen.cancelled");
         flush();
@@ -398,8 +517,14 @@ final class Regen implements Listener {
 
     /** /world restore <備份編號> */
     void restore(CommandSender sender, String[] args) throws Exception {
+        if (args.length == 1) {
+            var found = backups();
+            if (found.isEmpty()) sender.sendMessage(t("msg.regen.noBackups"));
+            found.forEach((id, world) -> sender.sendMessage(t("msg.regen.backup", id, world)));
+            return;
+        }
         if (args.length != 2 || !args[1].matches("[0-9-]+")) throw new IllegalArgumentException(t("err.usage.restore"));
-        if (job != null) throw new IllegalStateException(t("err.regen.running"));
+        if (job != null || restoring != null) throw new IllegalStateException(t("err.regen.running"));
         var folder = plugin.getDataFolder().toPath().resolve("regen").resolve(args[1]);
         if (!java.nio.file.Files.isDirectory(folder)) throw new IllegalArgumentException(t("err.regen.noBackup", args[1]));
         var in = new java.io.DataInputStream(new java.io.BufferedInputStream(java.nio.file.Files.newInputStream(folder.resolve("chunks.bin"))));
@@ -408,15 +533,19 @@ final class Regen implements Listener {
         ChunkRecords stored = ChunkRecords.open(level);
         var claimsFile = folder.resolve("claims.json");
         var handle = new cn.nukkit.scheduler.TaskHandler[1];
-        int[] count = {0};
+        int[] count = {0}, ticks = {0};
+        restoring = world;
         handle[0] = plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, () -> {
             try {
                 empty(world);
+                if (ticks[0]++ % 20 == 0) bar(t("ui.regen.barRestore", world, count[0]));
                 int x;
                 try {
                     x = in.readInt();
                 } catch (java.io.EOFException end) {
                     handle[0].cancel();
+                    restoring = null;
+                    bar(t("ui.regen.barRestore", world, count[0]));
                     in.close();
                     sender.sendMessage(t("msg.regen.restored", count[0]));
                     if (java.nio.file.Files.exists(claimsFile)) {
@@ -438,6 +567,7 @@ final class Regen implements Listener {
                 count[0]++;
             } catch (Exception failure) {
                 handle[0].cancel();
+                restoring = null;
                 plugin.getLogger().error(t("log.regen.failed"), failure);
                 sender.sendMessage(t("err.show", failure.getMessage()));
             }
@@ -480,21 +610,14 @@ final class Regen implements Listener {
         JsonObject proposals = state.has("proposals") ? state.getAsJsonObject("proposals") : new JsonObject();
         if (action.equals("proposals")) {
             if (proposals.size() == 0) sender.sendMessage(t("msg.regen.noProposals"));
-            for (var entry : proposals.entrySet()) {
-                JsonObject proposal = entry.getValue().getAsJsonObject();
-                String world = proposal.get("world").getAsString();
-                int withClaims = 0, minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-                for (JsonElement chunk : proposal.getAsJsonArray("chunks")) {
-                    String[] at = chunk.getAsString().split(",");
-                    int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
-                    minX = Math.min(minX, x << 4); maxX = Math.max(maxX, (x << 4) + 15);
-                    minZ = Math.min(minZ, z << 4); maxZ = Math.max(maxZ, (z << 4) + 15);
-                    if (claimed(world, x, z)) withClaims++;
-                }
-                sender.sendMessage(t("msg.regen.proposal", entry.getKey(), proposal.get("by").getAsString(), world,
-                        proposal.getAsJsonArray("chunks").size(), withClaims, minX + "~" + maxX, minZ + "~" + maxZ));
-            }
+            for (ProposalInfo p : proposals()) sender.sendMessage(t("msg.regen.proposal", p.id(), p.by(), p.world(), p.chunks(), p.claimed(), p.area()));
             return;
+        }
+        // The number may be left out when there is only one proposal.
+        if (proposals.size() == 1 && (args.length < 2 || args[1].startsWith("--"))) {
+            List<String> full = new ArrayList<>(List.of(args));
+            full.add(1, proposals.keySet().iterator().next());
+            args = full.toArray(new String[0]);
         }
         if (args.length < 2 || !proposals.has(args[1])) throw new IllegalArgumentException(t("err.usage.approve"));
         JsonObject proposal = proposals.getAsJsonObject(args[1]);
@@ -505,7 +628,7 @@ final class Regen implements Listener {
             return;
         }
         boolean force = args.length > 2 && args[2].equalsIgnoreCase("--force");
-        if (job != null) throw new IllegalStateException(t("err.regen.running"));
+        if (job != null || restoring != null) throw new IllegalStateException(t("err.regen.running"));
         String world = proposal.get("world").getAsString();
         Level level = loaded(world);
         ChunkRecords.open(level);

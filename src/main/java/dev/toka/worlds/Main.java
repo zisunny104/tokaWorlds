@@ -537,6 +537,7 @@ public final class Main extends PluginBase implements Listener {
         int planned=planView(player).size();
         menu.add(t("ui.menu.plan",planned),ICON_PLAN,()->showPlan(player));
         menu.add(t("ui.menu.resend"),ICON_RESEND,()->showResend(player));
+        menu.add(t("ui.menu.regen"),ICON_ON,()->showRegen(player));
         if(returns.containsKey(player.getUniqueId().toString()))menu.add(t("ui.menu.return"),ICON_RETURN,()->{if(!busy)returnPlayer(player);});
         for(String name:shown.subList(at*PER_PAGE,Math.min(shown.size(),(at+1)*PER_PAGE))) {
             Level level=getServer().getLevelByName(name);
@@ -645,6 +646,60 @@ public final class Main extends PluginBase implements Listener {
             try {
                 if(event.wasClosed()||!(event.getResponse() instanceof FormResponseCustom answer))return;
                 startResend(player,Math.max(1,Math.min(48,Math.round(answer.getSliderResponse(2)))));
+            } catch(Exception error) {player.sendMessage(t("err.show",error.getMessage()));}
+        });
+    }
+    /** Chunk regeneration: what is running, what waits for approval, and the marks of every world. */
+    private void showRegen(Player player) throws Exception {
+        String here=player.getLevel().getFolderName();
+        boolean maintaining=regen.maintainedWorlds().contains(here);
+        var marks=regen.markCounts();
+        var proposals=regen.proposals();
+        String content=regen.status()+"\n\n"+t(maintaining?"ui.regen.hereMaintained":"ui.regen.here",here,marks.getOrDefault(here,0));
+        Buttons page=new Buttons(player,t("ui.regen.title"),content);
+        page.back(()->showMenu(player,0));
+        page.add(t("ui.regen.refresh"),ICON_RESEND,()->showRegen(player));
+        if(regen.running()) {
+            boolean paused=regen.paused();
+            page.add(t(paused?"ui.regen.resume":"ui.regen.pause"),ICON_PLAN,()->{regen.control(player,paused?"resume":"pause");showRegen(player);});
+            page.add(t("ui.regen.cancel"),ICON_CLOSE,()->{regen.control(player,"cancel");showRegen(player);});
+        }
+        for(var proposal:proposals)page.add(t("ui.regen.proposal",proposal.id(),proposal.world(),proposal.chunks()),ICON_PLAN,()->showProposal(player,proposal));
+        page.add(t("ui.regen.mark"),ICON_ON,()->{regen.mark(player,new String[]{"mark"},true);showRegen(player);});
+        page.add(t("ui.regen.unmark"),ICON_OFF,()->{regen.mark(player,new String[]{"unmark"},false);showRegen(player);});
+        page.add(t(maintaining?"ui.regen.leave":"ui.regen.enter"),ICON_PLAN,()->{regen.maintain(player,new String[]{"maintain"});showRegen(player);});
+        for(var world:marks.entrySet())page.add(t("ui.regen.apply",world.getKey(),world.getValue()),ICON_OFF,
+            ()->ask(player,t("ui.regen.applyBody",world.getKey(),world.getValue(),getConfig().getInt("regen.max-chunks",64)),()->regen.apply(player,world.getKey())));
+        page.add(t("ui.regen.backups"),ICON_SEARCH,()->showBackups(player));
+        page.add(t("ui.regen.web"),ICON_HELP,()->web.open(player,new String[]{"web"}));
+        page.close().show();
+    }
+    private void showProposal(Player player,Regen.ProposalInfo proposal) {
+        Buttons page=new Buttons(player,t("ui.regen.proposalTitle",proposal.id()),
+            t("ui.regen.proposalBody",proposal.by(),proposal.world(),proposal.chunks(),proposal.claimed(),proposal.area()));
+        page.back(()->showRegen(player));
+        if(proposal.claimed()<proposal.chunks())page.add(t("ui.regen.approve"),ICON_PLAN,()->{regen.review(player,"approve",new String[]{"approve",proposal.id()});showRegen(player);});
+        if(proposal.claimed()>0)page.add(t("ui.regen.approveForce"),ICON_OFF,()->ask(player,t("ui.regen.forceBody",proposal.claimed()),
+            ()->regen.review(player,"approve",new String[]{"approve",proposal.id(),"--force"})));
+        page.add(t("ui.regen.reject"),ICON_CLOSE,()->{regen.review(player,"reject",new String[]{"reject",proposal.id()});showRegen(player);});
+        page.show();
+    }
+    private void showBackups(Player player) {
+        var found=regen.backups();
+        Buttons page=new Buttons(player,t("ui.regen.backups"),found.isEmpty()?t("msg.regen.noBackups"):t("ui.regen.backupsBody"));
+        page.back(()->showRegen(player));
+        found.forEach((id,world)->page.add(t("ui.regen.backup",id,world),ICON_SEARCH,
+            ()->ask(player,t("ui.regen.restoreBody",id,world),()->regen.restore(player,new String[]{"restore",id}))));
+        page.close().show();
+    }
+    /** One yes or no before something that rewrites the map; both answers lead back to the regeneration page. */
+    private void ask(Player player,String body,Step step) {
+        FormWindowModal form=new FormWindowModal(t("ui.regen.title"),body,t("ui.regen.confirm"),t("ui.common.cancel"));
+        open(player,form,event-> {
+            try {
+                if(event.wasClosed()||!(event.getResponse() instanceof FormResponseModal answer))return;
+                if(answer.getClickedButtonId()==0)step.run();
+                showRegen(player);
             } catch(Exception error) {player.sendMessage(t("err.show",error.getMessage()));}
         });
     }
