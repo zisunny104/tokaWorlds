@@ -5,35 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>世界維護地圖</title>
 <style>
-:root{color-scheme:light dark;--bg:#f3f4f1;--panel:#fff;--line:#dfe2dc;--text:#1f2421;--muted:#6b736d;--accent:#2f7d53;--on-accent:#fff;--pick:#e5484d;--claim:#f0b429;--mark:#2d7ff9;--void:#e6e8e3}
-@media (prefers-color-scheme:dark){:root{--bg:#121513;--panel:#1a1e1b;--line:#2b312d;--text:#e8ece9;--muted:#929b94;--accent:#5cbb85;--on-accent:#0d1610;--void:#202521}}
-*{box-sizing:border-box}
-body{margin:0;height:100dvh;display:grid;grid-template:auto 1fr/1fr 280px;font:14px/1.5 system-ui,"Noto Sans TC","Microsoft JhengHei",sans-serif;background:var(--bg);color:var(--text)}
-header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
-h1{font-size:16px;margin:0;font-weight:600}
-#status{color:var(--muted)}
+/* Game-menu look: square corners, two-tone bevels and hard text shadows. Everything is drawn with CSS, nothing is loaded. */
+:root{color-scheme:dark;--ink:#fff;--shade:#3f3f3f;--panel:#c6c6c6;--panel-ink:#303030;--pick:#ff5555;--claim:#ffaa00;--mark:#55ffff}
+*{box-sizing:border-box;border-radius:0}
+body{margin:0;height:100dvh;display:grid;grid-template:auto 1fr/1fr 288px;font:bold 15px/1.5 "Cascadia Mono",Consolas,"Noto Sans TC","Microsoft JhengHei",monospace;color:var(--ink);background:#2b2018;-webkit-font-smoothing:none}
+/* dirt */
+body,main{background-color:#3a2a1d;background-image:conic-gradient(#0000 25%,#00000030 0 50%,#0000 0 75%,#ffffff0d 0),conic-gradient(#00000026 25%,#0000 0 50%,#00000040 0 75%,#0000 0);background-size:32px 32px,16px 16px}
+header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:8px 16px;background:#0000008c;border-bottom:4px solid #000;text-shadow:2px 2px 0 var(--shade)}
+h1{font-size:20px;margin:0;color:#ffff55}
+#status{color:#aaa}
 .tools{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
-button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 12px;cursor:pointer}
-button:hover:not(:disabled){border-color:var(--accent)}
-button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-button[aria-pressed=true],button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-button:disabled{opacity:.45;cursor:default}
-main{position:relative;overflow:auto;min-width:0;min-height:0;display:flex;background:var(--void)}
-canvas{margin:auto;image-rendering:pixelated;cursor:crosshair;touch-action:none;box-shadow:0 2px 16px rgba(0,0,0,.18)}
-aside{background:var(--panel);border-left:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:16px;overflow:auto}
-section h2{font-size:12px;color:var(--muted);margin:0 0 6px;font-weight:600}
-.big{font-size:32px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
-dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-variant-numeric:tabular-nums}
-dt{color:var(--muted)}
+button{font:inherit;color:#fff;text-shadow:2px 2px 0 var(--shade);background:#737373;border:2px solid #000;box-shadow:inset 2px 2px 0 #a8a8a8,inset -2px -4px 0 #4a4a4a;padding:6px 14px 8px;cursor:pointer;min-width:40px}
+button:hover:not(:disabled){background:#6f7fbd;box-shadow:inset 2px 2px 0 #b6c0ee,inset -2px -4px 0 #48548a;color:#ffffa0}
+button:active:not(:disabled){box-shadow:inset 2px 3px 0 #333}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+button[aria-pressed=true],button.primary{background:#4c8a34;box-shadow:inset 2px 2px 0 #7fc25f,inset -2px -4px 0 #2f5a1f}
+button:disabled{background:#2f2f2f;box-shadow:none;color:#8b8b8b;text-shadow:none;cursor:default}
+main{position:relative;overflow:auto;min-width:0;min-height:0;display:flex;padding:16px}
+/* the map sits in a framed item-map */
+canvas{margin:auto;image-rendering:pixelated;cursor:crosshair;touch-action:none;border:8px solid #d9c9a0;outline:4px solid #5c4321;box-shadow:0 0 0 4px #5c4321,8px 8px 0 4px #00000066}
+aside{margin:12px 12px 12px 0;padding:14px;display:flex;flex-direction:column;gap:12px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:3px solid #000;box-shadow:inset 3px 3px 0 #fff,inset -3px -3px 0 #555}
+section{background:#8b8b8b;color:#fff;text-shadow:2px 2px 0 var(--shade);padding:8px 10px;border:2px solid;border-color:#373737 #fff #fff #373737}
+section h2{font-size:13px;margin:0 0 4px;color:#ffff55}
+.big{font-size:34px;line-height:1.2}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
+dt{color:#e0e0e0}
 dd{margin:0;text-align:right}
 ul{list-style:none;margin:0;padding:0}
 li{display:flex;align-items:center;gap:8px}
-i{width:14px;height:14px;border-radius:3px;border:2px solid}
+i{width:16px;height:16px;border:3px solid}
 #send{padding:10px}
-#message{margin:0;color:var(--muted);min-height:3em}
+#message{margin:0;min-height:3em;font-size:13px}
 @media (max-width:720px){
   body{grid-template:auto 1fr auto/1fr}
-  aside{border-left:0;border-top:1px solid var(--line);max-height:38dvh}
+  aside{margin:0;max-height:40dvh}
   section.extra{display:none}
 }
 </style>
@@ -147,7 +152,7 @@ function draw() {
   canvas.width = canvas.height = data.size * 16 * scale;
   g.imageSmoothingEnabled = false;
   g.drawImage(base, 0, 0, canvas.width, canvas.height);
-  g.strokeStyle = 'rgba(255,255,255,.22)';
+  g.strokeStyle = 'rgba(0,0,0,.28)';
   g.lineWidth = 1;
   g.beginPath();
   for (let i = 0; i <= data.size; i++) {
