@@ -5,8 +5,7 @@ import cn.nukkit.command.CommandSender;
 import cn.nukkit.event.EventHandler;
 import cn.nukkit.event.EventPriority;
 import cn.nukkit.event.Listener;
-import cn.nukkit.event.level.LevelLoadEvent;
-import cn.nukkit.event.player.PlayerMoveEvent;
+import cn.nukkit.event.level.ChunkPopulateEvent;
 import cn.nukkit.level.Level;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -18,9 +17,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * World maintenance: while a world is under maintenance no new terrain is generated and players cannot walk into chunks that
- * have none, and chunks can be marked for regeneration. Marking changes nothing in the map; it only records the chunk, and
- * for a chunk that a claim reaches into it takes --force and remembers which claims would have to go with it.
+ * World maintenance: while a world is under maintenance every newly generated chunk is recorded for regeneration, and chunks
+ * can also be marked by hand. Marking changes nothing in the map. A chunk that a claim reaches into is only taken when it was
+ * marked by hand with --force, and then those claims go with it.
  */
 final class Regen implements Listener {
     private static final String KEY = "regen";
@@ -37,7 +36,6 @@ final class Regen implements Listener {
         this.state = store.load(KEY).orElseGet(JsonObject::new);
         if (!state.has("maintenance")) state.add("maintenance", new JsonArray());
         if (!state.has("marks")) state.add("marks", new JsonObject());
-        for (Level level : plugin.getServer().getLevels().values()) apply(level);
     }
 
     private String t(String key, Object... args) { return messages.text(key, args); }
@@ -49,35 +47,33 @@ final class Regen implements Listener {
         return false;
     }
 
-    /** The core switch is looked up by name so an older core only refuses maintenance instead of failing to load. */
-    private static boolean freeze(Level level, boolean on) {
+    private boolean dirty;
+
+    /** Remembers terrain made during maintenance; saved a few seconds later so a burst of new chunks is one write. */
+    @EventHandler(priority = EventPriority.MONITOR) public void populated(ChunkPopulateEvent event) {
+        String world = event.getLevel().getFolderName();
+        if (!maintained(world)) return;
+        JsonObject all = state.getAsJsonObject("marks");
+        if (!all.has(world)) all.add(world, new JsonObject());
+        String key = event.getChunk().getX() + "," + event.getChunk().getZ();
+        if (all.getAsJsonObject(world).has(key)) return;
+        JsonObject entry = new JsonObject();
+        entry.add("claims", new JsonArray());
+        entry.addProperty("auto", true);
+        all.getAsJsonObject(world).add(key, entry);
+        if (dirty) return;
+        dirty = true;
+        plugin.getServer().getScheduler().scheduleDelayedTask(plugin, this::flush, 100);
+    }
+
+    void flush() {
+        if (!dirty) return;
+        dirty = false;
         try {
-            Level.class.getMethod("setGenerationFrozen", boolean.class).invoke(level, on);
-            return true;
-        } catch (ReflectiveOperationException missing) {
-            return false;
+            save();
+        } catch (Exception failure) {
+            plugin.getLogger().error(t("log.regen.saveFailed"), failure);
         }
-    }
-
-    private void apply(Level level) {
-        if (maintained(level.getFolderName()) && !freeze(level, true)) plugin.getLogger().warning(t("err.regen.core"));
-    }
-
-    @EventHandler public void loaded(LevelLoadEvent event) { apply(event.getLevel()); }
-
-    /** Only looks at the chunk when a player crosses into another one of a maintained world. */
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
-    public void move(PlayerMoveEvent event) {
-        var to = event.getTo();
-        var from = event.getFrom();
-        int x = to.getFloorX() >> 4, z = to.getFloorZ() >> 4;
-        if ((from.getFloorX() >> 4) == x && (from.getFloorZ() >> 4) == z) return;
-        Level level = to.getLevel();
-        if (level == null || !maintained(level.getFolderName())) return;
-        var chunk = level.getChunk(x, z, false);
-        if (chunk != null && chunk.isPopulated()) return;
-        event.setCancelled();
-        event.getPlayer().sendActionBar(t("msg.regen.edge"));
     }
 
     /** /world maintain [世界]：進入維護；已在維護中則退出。沒有指定世界時用玩家所在的世界。 */
@@ -86,7 +82,6 @@ final class Regen implements Listener {
         Level level = args.length == 2 ? plugin.getServer().getLevelByName(args[1]) : ((Player) sender).getLevel();
         if (level == null) throw new IllegalArgumentException(t("err.biome.notLoaded", args[1]));
         boolean on = !maintained(level.getFolderName());
-        if (!freeze(level, on)) throw new IllegalStateException(t("err.regen.core"));
         JsonArray next = new JsonArray();
         for (JsonElement e : state.getAsJsonArray("maintenance")) if (!e.getAsString().equals(level.getFolderName())) next.add(e);
         if (on) next.add(level.getFolderName());
@@ -166,16 +161,6 @@ final class Regen implements Listener {
 
     private final java.util.Map<String, Plan> plans = new java.util.HashMap<>();
 
-    /** The provider methods are looked up by name for the same reason as the freeze switch. */
-    @SuppressWarnings("unchecked")
-    private List<byte[][]> read(Level level, int x, int z) throws Exception {
-        return (List<byte[][]>) Links.call(level.getProvider(), "readChunkRecords", new Class[]{int.class, int.class}, x, z);
-    }
-
-    private void replace(Level level, int x, int z, List<byte[][]> records) throws Exception {
-        Links.call(level.getProvider(), "replaceChunkRecords", new Class[]{int.class, int.class, List.class}, x, z, records);
-    }
-
     private Level idle(String world) {
         Level level = plugin.getServer().getLevelByName(world);
         if (level == null) throw new IllegalArgumentException(t("err.biome.notLoaded", world));
@@ -214,16 +199,23 @@ final class Regen implements Listener {
         Level level = idle(world);
         JsonObject all = state.getAsJsonObject("marks");
         if (!all.has(world) || all.getAsJsonObject(world).size() == 0) throw new IllegalStateException(t("msg.regen.none"));
+        ChunkRecords.open(level);
         List<int[]> chunks = new ArrayList<>();
         List<String> claimIds = new ArrayList<>();
         List<String> names = new ArrayList<>();
-        for (var mark : all.getAsJsonObject(world).entrySet()) {
+        int limit = plugin.getConfig().getInt("regen.max-chunks", 1);
+        int manual = 0, auto = 0, claimed = 0, later = 0;
+        var marks = new ArrayList<>(all.getAsJsonObject(world).entrySet());
+        marks.sort(java.util.Comparator.comparing(m -> m.getValue().getAsJsonObject().has("auto")));
+        for (var mark : marks) {
             String[] at = mark.getKey().split(",");
             int x = Integer.parseInt(at[0]), z = Integer.parseInt(at[1]);
-            boolean forced = !mark.getValue().getAsJsonObject().getAsJsonArray("claims").isEmpty();
-            // Claims are looked up again: one made after the marking keeps its chunk out.
+            JsonObject entry = mark.getValue().getAsJsonObject();
+            boolean forced = !entry.getAsJsonArray("claims").isEmpty();
+            // Claims are looked up again: a claim made after the marking keeps its chunk out.
             JsonArray now = claims(world, x, z);
-            if (!now.isEmpty() && !forced) throw new IllegalStateException(t("err.regen.newClaim", x, z));
+            if (!now.isEmpty() && !forced) { claimed++; continue; }
+            if (chunks.size() >= limit) { later++; continue; }
             for (JsonElement claim : now) {
                 String id = claim.getAsJsonObject().get("id").getAsString();
                 if (!claimIds.contains(id)) {
@@ -231,18 +223,21 @@ final class Regen implements Listener {
                     names.add(claim.getAsJsonObject().get("name").getAsString());
                 }
             }
+            if (entry.has("auto")) auto++; else manual++;
             chunks.add(new int[]{x, z});
         }
-        int limit = plugin.getConfig().getInt("regen.max-chunks", 1);
-        if (chunks.size() > limit) throw new IllegalStateException(t("err.regen.tooMany", chunks.size(), limit));
+        if (claimed > 0) sender.sendMessage(t("msg.regen.skipped", claimed));
+        if (chunks.isEmpty()) throw new IllegalStateException(t("msg.regen.none"));
         plans.put(sender.getName(), new Plan(level.getFolderName(), chunks, claimIds, System.currentTimeMillis()));
-        sender.sendMessage(t("msg.regen.preview", world, chunks.size()));
+        sender.sendMessage(t("msg.regen.preview", world, chunks.size(), manual, auto));
+        if (later > 0) sender.sendMessage(t("msg.regen.later", later, limit));
         if (!claimIds.isEmpty()) sender.sendMessage(t("msg.regen.forced", String.join(", ", names)));
     }
 
     /** Backs up everything first; nothing is deleted unless the whole backup is on disk. */
     private void run(CommandSender sender, Plan plan) throws Exception {
         Level level = idle(plan.world());
+        ChunkRecords records = ChunkRecords.open(level);
         String id = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         var folder = plugin.getDataFolder().toPath().resolve("regen").resolve(id);
         java.nio.file.Files.createDirectories(folder);
@@ -255,11 +250,11 @@ final class Regen implements Listener {
             out.writeInt(plan.chunks().size());
             for (int[] chunk : plan.chunks()) {
                 unload(level, chunk[0], chunk[1]);
-                List<byte[][]> records = read(level, chunk[0], chunk[1]);
+                List<byte[][]> stored = records.read(chunk[0], chunk[1]);
                 out.writeInt(chunk[0]);
                 out.writeInt(chunk[1]);
-                out.writeInt(records.size());
-                for (byte[][] record : records) for (byte[] part : record) {
+                out.writeInt(stored.size());
+                for (byte[][] record : stored) for (byte[] part : record) {
                     out.writeInt(part.length);
                     out.write(part);
                 }
@@ -269,7 +264,7 @@ final class Regen implements Listener {
         if (!plan.claimIds().isEmpty()) await(Links.call(land(), "removeClaims", new Class[]{List.class}, plan.claimIds()));
         for (int[] chunk : plan.chunks()) {
             unload(level, chunk[0], chunk[1]);
-            replace(level, chunk[0], chunk[1], List.of());
+            records.replace(chunk[0], chunk[1], List.of());
             state.getAsJsonObject("marks").getAsJsonObject(plan.world()).remove(chunk[0] + "," + chunk[1]);
         }
         save();
@@ -285,6 +280,7 @@ final class Regen implements Listener {
         int count;
         try (var in = new java.io.DataInputStream(java.nio.file.Files.newInputStream(folder.resolve("chunks.bin")))) {
             Level level = idle(in.readUTF());
+            ChunkRecords stored = ChunkRecords.open(level);
             count = in.readInt();
             for (int i = 0; i < count; i++) {
                 int x = in.readInt(), z = in.readInt(), size = in.readInt();
@@ -295,7 +291,7 @@ final class Regen implements Listener {
                     records.add(new byte[][]{key, value});
                 }
                 unload(level, x, z);
-                replace(level, x, z, records);
+                stored.replace(x, z, records);
             }
         }
         sender.sendMessage(t("msg.regen.restored", count));

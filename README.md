@@ -41,14 +41,14 @@
 
 ## 區塊重生
 
-需要支援停止生成與區塊備份的 Nukkit 核心。
+限 LevelDB 世界。
 
-1. `/world maintain [世界]`：進入維護（不產生新區塊）；再輸入一次退出。
+1. `/world maintain [世界]`：進入維護，期間新產生的區塊自動列入重生清單；再輸入一次退出。
 2. `/world mark [半徑] [--force]`：標記腳下周圍的區塊；`unmark` 取消、`marks` 查看。與領地重疊時需 `--force`，套用時整塊領地（含下級）刪除。
 3. 所有玩家離開該世界後，`/world regen <世界>` 預覽、`/world regen confirm` 執行。刪除前會備份到 `plugins/tokaWorlds/regen/`。
-4. `/world restore <備份編號>` 還原；結束維護後，沒還原的區塊在有人經過時重新產生。
+4. `/world restore <備份編號>` 還原；退出維護後，沒還原的區塊在有人經過時重新產生。
 
-一次上限由 `regen.max-chunks` 控制，預設 1。
+目前有領地的自動記錄區塊會略過。一次處理的上限由 `regen.max-chunks` 控制，預設 1，手動標記的優先。
 
 ## 設定 config.yml
 

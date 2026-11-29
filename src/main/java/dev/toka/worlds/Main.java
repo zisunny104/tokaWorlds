@@ -409,7 +409,7 @@ public final class Main extends PluginBase implements Listener {
     }
     @EventHandler(priority=EventPriority.HIGHEST) public void playerCommand(PlayerCommandPreprocessEvent event){if(frozen.containsKey(event.getPlayer().getUniqueId())){event.setCancelled();event.getPlayer().sendMessage(t("msg.maintenance.busy"));}}
     @EventHandler public void join(PlayerJoinEvent event){getServer().getScheduler().scheduleDelayedTask(this,()->{if(event.getPlayer().isOnline()&&!busy)returnPlayer(event.getPlayer());},20);}
-    @Override public void onDisable(){if(biome!=null)biome.stop();if(palette!=null)palette.stop();if(scheduled!=null)scheduled.cancel();forms.clear();queries.clear();resends.values().forEach(cn.nukkit.scheduler.TaskHandler::cancel);resends.clear();releasePlayers();maintenance.clear();busy=false;if(store!=null)try{store.close();}catch(Exception error){getLogger().error(t("log.closeFailed"),error);}storageHealthy=false;}
+    @Override public void onDisable(){if(regen!=null)regen.flush();if(biome!=null)biome.stop();if(palette!=null)palette.stop();if(scheduled!=null)scheduled.cancel();forms.clear();queries.clear();resends.values().forEach(cn.nukkit.scheduler.TaskHandler::cancel);resends.clear();releasePlayers();maintenance.clear();busy=false;if(store!=null)try{store.close();}catch(Exception error){getLogger().error(t("log.closeFailed"),error);}storageHealthy=false;}
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args) {
         String sub=args.length==0?(sender instanceof Player?"menu":"help"):args[0].toLowerCase(Locale.ROOT);
         if(sub.equals("return")&&sender instanceof Player player){if(!busy)returnPlayer(player);return true;}
