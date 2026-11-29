@@ -39,6 +39,17 @@
 
 建議流程：`rename A B` → `plan` → `check` → `confirm 30`。每位管理員有各自的待辦；伺服器預設世界不能線上停用或更名；執行中途失敗會停止，已完成的項目保留；重新啟動後待辦需重新檢查與確認。
 
+## 區塊重生
+
+需要支援停止生成與區塊備份的 Nukkit 核心。
+
+1. `/world maintain [世界]`：進入維護（不產生新區塊）；再輸入一次退出。
+2. `/world mark [半徑] [--force]`：標記腳下周圍的區塊；`unmark` 取消、`marks` 查看。與領地重疊時需 `--force`，套用時整塊領地（含下級）刪除。
+3. 所有玩家離開該世界後，`/world regen <世界>` 預覽、`/world regen confirm` 執行。刪除前會備份到 `plugins/tokaWorlds/regen/`。
+4. `/world restore <備份編號>` 還原；結束維護後，沒還原的區塊在有人經過時重新產生。
+
+一次上限由 `regen.max-chunks` 控制，預設 1。
+
 ## 設定 config.yml
 
 變更後需重新啟動。

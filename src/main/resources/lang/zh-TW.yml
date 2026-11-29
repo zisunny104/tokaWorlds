@@ -22,9 +22,11 @@ cmd:
 help:
   # /world help [頁]：第 1 頁是最常用的，之後每頁以一行說明主題。標題由 msg.helpTitle 產生
   worlds:
-    - "§e/world maintain [世界] [off] §7- §b維護模式：不產生新區塊"
+    - "§e/world maintain [世界] §7- §b進入或退出維護（不產生新區塊）"
     - "§e/world mark [半徑] [--force] §7- §b標記要重新生成的區塊；unmark 取消"
     - "§e/world marks §7- §b查看維護中的世界與標記"
+    - "§e/world regen <世界> §7- §b預覽刪除已標記區塊；regen confirm 執行"
+    - "§e/world restore <備份編號> §7- §b還原刪除的區塊與領地"
     - "§e/world §b開啟管理視窗（主控台顯示說明）"
     - "§e/world list §b列出世界、掛載狀態與玩家數"
     - "§e/world mount <世界> §b加入待辦：掛載"
@@ -49,13 +51,17 @@ help:
 # ---------------------------------------------------------------------------
 msg:
   regen:
-    on: "§a世界 ${0} 進入維護：不再產生新區塊，可以開始標記。"
+    on: "§a世界 ${0} 進入維護：不再產生新區塊，可以開始標記。再輸入一次即退出。"
+    preview: "§e世界 ${0} 將刪除 ${1} 個區塊（會先備份），之後有人經過時重新產生。確認請在 2 分鐘內輸入 /world regen confirm"
+    done: "§a已刪除 ${0} 個區塊，備份編號 ${1}（還原：/world restore ${1}）。結束維護後才會重新產生。"
+    restored: "§a已還原 ${0} 個區塊。"
+    claimsRestored: "§a已還原 ${0} 塊領地。"
     off: "§a世界 ${0} 結束維護；標記仍保留。"
     edge: "§e維護中，前面還沒有地形"
     marked: "§a已標記 ${0} 個區塊（本世界共 ${1} 個）。目前只做記錄，地圖沒有任何變動。"
     unmarked: "§a已取消 ${0} 個標記（本世界剩 ${1} 個）。"
     refused: "§e${0} 個區塊與領地重疊，未標記：${1}。要強制請加 --force，套用時這些領地會一併刪除。"
-    forced: "§c已強制標記含領地的區塊。套用時下列領地會整塊刪除：${0}"
+    forced: "§c已強制標記含領地的區塊。套用時下列領地（含下級領地）會整塊刪除：${0}"
     maintained: "§b維護中：${0}"
     list: "§e${0}：§b${1} §e個區塊（其中 ${2} 個含領地）§7 ${3}"
     none: "§7目前沒有任何標記。"
@@ -134,6 +140,12 @@ msg:
 err:
   regen:
     core: "伺服器核心不支援停止生成，無法進入維護"
+    players: "世界裡還有玩家，請全部離開後再執行"
+    unload: "區塊 ${0}, ${1} 無法卸載，已停止"
+    newClaim: "區塊 ${0}, ${1} 在標記後出現領地；請重新標記"
+    noPlan: "沒有可確認的預覽，請先執行 /world regen <世界>"
+    tooMany: "已標記 ${0} 個區塊，超過上限 ${1}（config regen.max-chunks；確認單一區塊能正常重生與還原後再調高）"
+    noBackup: "找不到備份 ${0}"
     radius: "半徑範圍是 0 到 ${0} 個區塊"
     notMaintained: "請先用 /world maintain 讓這個世界進入維護"
   block:
@@ -191,7 +203,9 @@ err:
   # 世界名稱是指令關鍵字。${0}=輸入的名稱 ${1}、${2}=建議的名稱
   reservedName: "「§a${0}§c」是保留字（/tpw 等指令的關鍵字），可改用 §a${1}§c 或 §a${2}"
   usage:
-    maintain: "用法：/world maintain [世界] [off]（主控台要指定世界）"
+    maintain: "用法：/world maintain [世界]（主控台要指定世界）"
+    regen: "用法：/world regen <世界>，然後 /world regen confirm"
+    restore: "用法：/world restore <備份編號>"
     block: "用法：/world block 世界 x y z 方塊編號[:資料]（例如 236:13 是綠色混凝土）"
     biome: "用法：/world biome [status｜pause｜resume｜restore 世界]"
     palette: "用法：/world palette [status｜pause｜resume]"
@@ -298,6 +312,8 @@ ui:
 # log.<名>：後台文字（不加方括號標籤；文字 §b、數字 §a、警告 §e、錯誤 §c）
 # ---------------------------------------------------------------------------
 log:
+  regen:
+    done: "${0} 刪除世界 ${1} 的 ${2} 個區塊，備份 ${3}"
   palette:
     # ${0}=世界 ${1}=錯誤
     error: "調色盤掃描在 ${0} 停止：${1}"

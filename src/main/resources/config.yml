@@ -100,3 +100,7 @@ palette-repair:
   radius-chunks: 160
   # 每步（每秒一次）最多查幾個位置，避免單步太久。
   lookups-per-step: 400
+
+# 區塊重生：一次最多刪除幾個區塊。先用單一區塊確認重生與還原正常，再調高。
+regen:
+  max-chunks: 1
