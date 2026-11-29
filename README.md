@@ -50,7 +50,7 @@
 
 `confirm 秒數` 可延後執行；`status`、`pause`、`resume`、`cancel` 控制進行中的工作，執行期間禁止進入該世界。
 
-網頁地圖（`web.enabled`，預設關閉）：`/world web [世界] [半徑]` 取得 30 分鐘有效的連結，在俯視圖上框選後送出；伺服器用 `/world proposals` 查看、`approve`／`reject` 決定。網頁無法刪除任何東西。像素字型（[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)，SIL OFL）啟用網頁後下載一次並以 SHA-256 驗證。對外開放時建議設定 `web.keystore` 使用 HTTPS。
+網頁地圖（`web.enabled`，預設關閉）：`/world web [世界] [半徑]` 取得 30 分鐘有效的連結，在俯視圖上框選後送出；伺服器用 `/world proposals` 查看、`approve`／`reject` 決定。網頁無法刪除任何東西。畫好的地圖快取在 `map-cache/`；沒有玩家在線時自動補完已載入世界出生點周圍（`web.cache`），網頁上的「更新」重畫目前範圍。像素字型（[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)，SIL OFL）啟用網頁後下載一次並以 SHA-256 驗證。對外開放時建議設定 `web.keystore` 使用 HTTPS。
 
 目前有領地的自動記錄區塊會略過。一次處理的上限由 `regen.max-chunks` 控制，預設 1，手動標記的優先。
 

@@ -54,6 +54,7 @@ public final class Main extends PluginBase implements Listener {
     private PaletteService palette;
     private Regen regen;
     private WebMap web;
+    void forgetTile(String world,int x,int z){if(web!=null)web.forget(world,x,z);}
     public Messages messages(){return messages;}
     private String t(String key,Object... arguments){return messages.text(key,arguments);}
     private final Map<String,Boolean> mounts=new LinkedHashMap<>();

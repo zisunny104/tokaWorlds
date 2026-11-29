@@ -327,6 +327,7 @@ final class Regen implements Listener {
                     }
                     out.flush();
                     records.replace(chunk[0], chunk[1], List.of());
+                    plugin.forgetTile(plan.world(), chunk[0], chunk[1]);
                     state.getAsJsonObject("marks").getAsJsonObject(plan.world()).remove(chunk[0] + "," + chunk[1]);
                     left.poll();
                     done++;
@@ -401,6 +402,7 @@ final class Regen implements Listener {
                 }
                 unload(level, x, z);
                 stored.replace(x, z, records);
+                plugin.forgetTile(world, x, z);
                 count[0]++;
             } catch (Exception failure) {
                 handle[0].cancel();

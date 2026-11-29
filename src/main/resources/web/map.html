@@ -50,6 +50,7 @@ i{width:16px;height:16px;border:3px solid}
   #fold{order:-2}
   #send{order:-1}
   .tools{max-width:calc(100% - 24px)}
+  .tools{flex-wrap:wrap;justify-content:center;width:max-content}
   .tools button{padding:6px 7px 8px;min-width:34px}
 }
 </style>
@@ -64,6 +65,7 @@ i{width:16px;height:16px;border:3px solid}
   <button id="add" aria-pressed="true">選取</button>
   <button id="remove" aria-pressed="false">取消選取</button>
   <button id="clear" disabled>清除</button>
+  <button id="refresh">更新</button>
   <button id="out" aria-label="縮小">－</button>
   <button id="in" aria-label="放大">＋</button>
 </nav>
@@ -94,7 +96,7 @@ const key = location.hash.slice(1);
 const canvas = document.querySelector('canvas'), g = canvas.getContext('2d');
 const $ = id => document.getElementById(id);
 const color = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-let data, base, scale = 2, from, to, adding = true, moving = false, pan, pinch;
+let framed = false, data, base, scale = 2, from, to, adding = true, moving = false, pan, pinch;
 const view = document.querySelector('main'), touches = new Map();
 const picked = new Set();
 
@@ -116,6 +118,8 @@ async function load() {
     }
     $('status').textContent = `${data.size} × ${data.size} 區塊`;
     paint();
+    if (framed) return draw();
+    framed = true;
     const room = Math.min(innerWidth, innerHeight) - 180;
     scale = Math.max(.5, Math.min(6, Math.floor(room / (data.size * 16) * 2) / 2));
     draw();
@@ -269,6 +273,14 @@ function mode(value) {
 $('move').onclick = () => mode('move');
 $('add').onclick = () => mode('add');
 $('remove').onclick = () => mode('remove');
+$('refresh').onclick = async () => {
+  try {
+    await api('/api/refresh', {method: 'POST'});
+    $('message').textContent = '正在重新繪製目前的地圖範圍';
+    data = null;
+    load();
+  } catch (error) { $('message').textContent = '剛更新過，請稍後再試'; }
+};
 $('clear').onclick = () => { picked.clear(); draw(); };
 $('in').onclick = () => step(1);
 $('out').onclick = () => step(-1);

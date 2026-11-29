@@ -125,3 +125,9 @@ web:
     entry: "zh_hant.otf.woff2"
   # 畫地圖時每個 tick 處理幾個區塊。
   chunks-per-tick: 2
+  # 畫好的地圖存在 map-cache/。沒有玩家在線時，慢慢把已載入世界出生點周圍補完。
+  cache:
+    fill: true
+    radius-chunks: 128
+    # 每幾個 tick 畫一個區塊。
+    fill-ticks: 4

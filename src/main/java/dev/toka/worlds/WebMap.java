@@ -3,6 +3,12 @@ package dev.toka.worlds;
 import cn.nukkit.Player;
 import cn.nukkit.block.Block;
 import cn.nukkit.command.CommandSender;
+import cn.nukkit.event.EventHandler;
+import cn.nukkit.event.EventPriority;
+import cn.nukkit.event.Listener;
+import cn.nukkit.event.block.BlockBreakEvent;
+import cn.nukkit.event.block.BlockPlaceEvent;
+import cn.nukkit.event.entity.EntityExplodeEvent;
 import cn.nukkit.level.Level;
 import cn.nukkit.level.format.generic.BaseFullChunk;
 import com.google.gson.JsonArray;
@@ -38,7 +44,7 @@ import javax.net.ssl.SSLContext;
  * one world and expires. The web threads never touch the world: the map is drawn by the server thread a few chunks per tick,
  * and proposals are queued back to it.
  */
-final class WebMap {
+final class WebMap implements Listener {
     private static final int MAX_SESSIONS = 8, MAX_RADIUS = 32, MAX_PROPOSAL = 2000, MAX_BODY = 40_000;
     private static final long LIFETIME = 30 * 60_000L;
 
@@ -51,6 +57,8 @@ final class WebMap {
         final Set<String> marks = ConcurrentHashMap.newKeySet();
         volatile int done;
         int proposals;
+        volatile boolean refresh, drawing;
+        long refreshed;
 
         Session(String world, String owner, int minX, int minZ, int size) {
             this.world = world;
@@ -74,6 +82,9 @@ final class WebMap {
     private ExecutorService workers;
     private byte[] page;
     private boolean https;
+    private TileCache cache;
+    /** Idle filling: the world being filled and how far its spiral around the spawn has come. */
+    private int fillWorld, fillStep;
 
     WebMap(Main plugin, Regen regen, Messages messages) {
         this.plugin = plugin;
@@ -113,7 +124,11 @@ final class WebMap {
             workers = Executors.newFixedThreadPool(2, r -> { Thread thread = new Thread(r, "tokaWorlds-web"); thread.setDaemon(true); return thread; });
             server.setExecutor(workers);
             server.createContext("/", this::handle);
+            cache = new TileCache(plugin.getDataFolder().toPath().resolve("map-cache"));
             server.start();
+            plugin.getServer().getPluginManager().registerEvents(this, plugin);
+            plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::fill, Math.max(1, config.getInt("web.cache.fill-ticks", 4)));
+            plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::flush, 1200);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::drain, 20);
             plugin.getLogger().info(t("log.web.started", address.getPort()));
             prepareFont();
@@ -149,10 +164,107 @@ final class WebMap {
         if (workers != null) workers.shutdownNow();
         server = null;
         sessions.clear();
+        flush();
+    }
+
+    private void flush() {
+        if (cache == null) return;
+        try {
+            cache.flush();
+        } catch (IOException failure) {
+            plugin.getLogger().warning(t("log.web.cacheFailed", failure.getMessage()));
+        }
+    }
+
+    /** The tile of a chunk is out of date; it is drawn again the next time it is needed. */
+    void forget(String world, int x, int z) {
+        if (cache == null) return;
+        try {
+            cache.remove(world, x, z);
+        } catch (IOException failure) {
+            plugin.getLogger().warning(t("log.web.cacheFailed", failure.getMessage()));
+        }
+    }
+
+    private void changed(cn.nukkit.block.Block block) {
+        if (block.getLevel() != null) forget(block.getLevel().getFolderName(), block.getFloorX() >> 4, block.getFloorZ() >> 4);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void placed(BlockPlaceEvent event) { changed(event.getBlock()); }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void broken(BlockBreakEvent event) { changed(event.getBlock()); }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void exploded(EntityExplodeEvent event) { event.getBlockList().forEach(this::changed); }
+
+    /** The tile from the cache, or drawn and remembered; null where there is no terrain. A chunk loaded for this is unloaded again without saving. */
+    private byte[] tile(Level level, int x, int z, boolean redraw) throws IOException {
+        String world = level.getFolderName();
+        if (!redraw) {
+            byte[] kept = cache.get(world, x, z);
+            if (kept != null) return kept;
+        }
+        boolean loaded = level.getChunkIfLoaded(x, z) != null;
+        BaseFullChunk chunk = level.getChunk(x, z, false);
+        byte[] drawn = null;
+        if (chunk != null && chunk.isGenerated()) {
+            drawn = pixels(level, chunk);
+            cache.put(world, x, z, drawn);
+        }
+        if (!loaded && chunk != null) level.unloadChunk(x, z, true, false);
+        return drawn;
+    }
+
+    /**
+     * While nobody is online, fills the cache of every loaded world a little at a time, in a growing square around each spawn.
+     * It stops as soon as a player joins and carries on from the same place later.
+     */
+    private void fill() {
+        var config = plugin.getConfig();
+        if (!config.getBoolean("web.cache.fill", true) || !plugin.getServer().getOnlinePlayers().isEmpty() || plugin.getServer().getTicksPerSecond() < 18) return;
+        List<Level> levels = new ArrayList<>(plugin.getServer().getLevels().values());
+        if (fillWorld >= levels.size()) return;
+        Level level = levels.get(fillWorld);
+        int radius = Math.max(0, config.getInt("web.cache.radius-chunks", 128));
+        var spawn = level.getSpawnLocation();
+        // Already cached positions cost almost nothing, so several are skipped in one go.
+        for (int skip = 0; skip < 64; skip++) {
+            if (fillStep >= (radius * 2 + 1) * (radius * 2 + 1)) {
+                fillStep = 0;
+                fillWorld++;
+                flush();
+                return;
+            }
+            int[] at = spiral(fillStep++);
+            int x = (spawn.getFloorX() >> 4) + at[0], z = (spawn.getFloorZ() >> 4) + at[1];
+            try {
+                if (cache.get(level.getFolderName(), x, z) != null) continue;
+                tile(level, x, z, false);
+            } catch (Exception failure) {
+                plugin.getLogger().warning(t("log.web.drawFailed", x + "," + z, failure.getMessage()));
+            }
+            return;
+        }
+    }
+
+    /** The n-th position of a square spiral starting at 0,0. */
+    static int[] spiral(int n) {
+        if (n == 0) return new int[]{0, 0};
+        int ring = (int) Math.ceil((Math.sqrt(n + 1) - 1) / 2), side = ring * 2;
+        int offset = n - (side - 1) * (side - 1), part = offset / side, along = offset % side;
+        return switch (part) {
+            case 0 -> new int[]{ring, -ring + 1 + along};
+            case 1 -> new int[]{ring - 1 - along, ring};
+            case 2 -> new int[]{-ring, ring - 1 - along};
+            default -> new int[]{-ring + 1 + along, -ring};
+        };
     }
 
     private void drain() {
         sessions.values().removeIf(session -> System.currentTimeMillis() > session.expires);
+        for (Session session : sessions.values()) {
+            if (!session.refresh || session.drawing) continue;
+            session.refresh = false;
+            Level level = plugin.getServer().getLevelByName(session.world);
+            if (level != null) draw(level, session, true);
+        }
         Proposal next = inbox.poll();
         if (next == null) return;
         try {
@@ -178,33 +290,41 @@ final class WebMap {
         random.nextBytes(key);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(key);
         sessions.put(token, session);
-        draw(level, session);
+        draw(level, session, false);
         String base = plugin.getConfig().getString("web.public-url", "");
         if (base.isBlank()) base = (https ? "https" : "http") + "://<伺服器位址>:" + server.getAddress().getPort();
         sender.sendMessage(t("msg.web.link", base.replaceAll("/+$", "") + "/#" + token, LIFETIME / 60_000));
     }
 
-    /** A few chunks per tick; chunks loaded only for the picture are unloaded again without saving. */
-    private void draw(Level level, Session session) {
+    /** Cached tiles are taken at once (many per tick); only the missing or refreshed ones are drawn, a few per tick. */
+    private void draw(Level level, Session session, boolean redraw) {
         var handle = new cn.nukkit.scheduler.TaskHandler[1];
         int total = session.size * session.size;
+        session.done = 0;
+        session.drawing = true;
         handle[0] = plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, () -> {
-            for (int n = Math.max(1, plugin.getConfig().getInt("web.chunks-per-tick", 2)); n > 0 && session.done < total; n--) {
+            int draws = Math.max(1, plugin.getConfig().getInt("web.chunks-per-tick", 2));
+            for (int taken = 0; draws > 0 && taken < 256 && session.done < total; taken++) {
                 int x = session.minX + session.done % session.size, z = session.minZ + session.done / session.size;
                 try {
-                    boolean loaded = level.getChunkIfLoaded(x, z) != null;
-                    BaseFullChunk chunk = level.getChunk(x, z, false);
-                    if (chunk != null && chunk.isGenerated()) {
-                        session.chunks.put(x + "," + z, pixels(level, chunk));
+                    byte[] tile = redraw ? null : cache.get(session.world, x, z);
+                    if (tile == null) {
+                        tile = tile(level, x, z, true);
+                        draws--;
+                    }
+                    if (tile != null) {
+                        session.chunks.put(x + "," + z, Base64.getEncoder().encodeToString(tile));
                         if (regen.claimed(session.world, x, z)) session.claims.add(x + "," + z);
                     }
-                    if (!loaded && chunk != null) level.unloadChunk(x, z, true, false);
                 } catch (Exception failure) {
                     plugin.getLogger().warning(t("log.web.drawFailed", x + "," + z, failure.getMessage()));
                 }
                 session.done++;
             }
-            if (session.done >= total || !sessions.containsValue(session) || !plugin.getServer().getLevels().containsValue(level)) handle[0].cancel();
+            if (session.done >= total || !sessions.containsValue(session) || !plugin.getServer().getLevels().containsValue(level)) {
+                session.drawing = false;
+                handle[0].cancel();
+            }
         }, 1);
     }
 
@@ -212,7 +332,7 @@ final class WebMap {
      * 16×16 RGB seen from above, coloured like the in-game map: the highest block that has a map colour, lighter where the
      * ground rises towards the south and darker where it falls (the first row of a chunk has no neighbour and stays level).
      */
-    private String pixels(Level level, BaseFullChunk chunk) {
+    private byte[] pixels(Level level, BaseFullChunk chunk) {
         byte[] rgb = new byte[16 * 16 * 3];
         int bottom = level.getMinBlockY();
         int[] north = new int[16];
@@ -239,7 +359,7 @@ final class WebMap {
             north[x] = y;
             for (int c = 0; c < 3; c++) rgb[(z * 16 + x) * 3 + c] = (byte) ((color[c] & 0xff) * shade / 255);
         }
-        return Base64.getEncoder().encodeToString(rgb);
+        return rgb;
     }
 
     private static boolean water(int id) {
@@ -297,6 +417,20 @@ final class WebMap {
                     map.add("marks", array(session.marks));
                 }
                 send(exchange, 200, "application/json", map.toString().getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (method.equals("POST") && path.equals("/api/refresh")) {
+                synchronized (session) {
+                    if (session.drawing || System.currentTimeMillis() - session.refreshed < 30_000L) {
+                        send(exchange, 429, "text/plain", new byte[0]);
+                        return;
+                    }
+                    session.refreshed = System.currentTimeMillis();
+                    // Reported as unfinished at once, so the page waits for the new picture.
+                    session.done = 0;
+                    session.refresh = true;
+                }
+                send(exchange, 200, "text/plain", new byte[0]);
                 return;
             }
             if (method.equals("POST") && path.equals("/api/propose")) {
