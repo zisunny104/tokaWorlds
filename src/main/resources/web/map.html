@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>世界維護地圖</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#1c1e22;color:#eee}
+header{position:sticky;top:0;background:#26292f;padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{padding:6px 12px;font-size:14px}
+#map{overflow:auto;padding:16px}
+canvas{image-rendering:pixelated;cursor:crosshair;touch-action:none}
+small{color:#aaa}
+</style>
+</head>
+<body>
+<header>
+  <strong id="title">載入中…</strong>
+  <button id="mode">模式：選取</button>
+  <button id="clear">清除選取</button>
+  <button id="send" disabled>送出審核</button>
+  <button id="in">放大</button><button id="out">縮小</button>
+  <span id="info"></span>
+  <small>拖曳框選區塊。紅框＝已選、黃底＝有領地、藍框＝已標記。送出後要在伺服器同意才生效。</small>
+</header>
+<div id="map"><canvas></canvas></div>
+<script>
+const key = location.hash.slice(1);
+const canvas = document.querySelector('canvas'), g = canvas.getContext('2d');
+const $ = id => document.getElementById(id);
+let data, base, scale = 2, from, adding = true;
+const picked = new Set();
+
+function api(path, options = {}) {
+  return fetch(path, {...options, headers: {'X-Key': key}}).then(r => {
+    if (!r.ok) throw new Error(r.status === 403 ? '連結已失效，請在遊戲內重新取得' : '伺服器拒絕了這個要求');
+    return r;
+  });
+}
+
+async function load() {
+  try {
+    data = await (await api('/api/map')).json();
+    if (!data.chunks) {
+      $('title').textContent = `繪製中 ${data.done}/${data.size * data.size}`;
+      return setTimeout(load, 2000);
+    }
+    $('title').textContent = `世界 ${data.world}`;
+    paint();
+    draw();
+  } catch (error) { $('title').textContent = error.message; }
+}
+
+function paint() {
+  base = document.createElement('canvas');
+  base.width = base.height = data.size * 16;
+  const b = base.getContext('2d');
+  for (const [name, text] of Object.entries(data.chunks)) {
+    const [x, z] = name.split(',').map(Number), raw = atob(text), image = b.createImageData(16, 16);
+    for (let i = 0; i < 256; i++) {
+      for (let c = 0; c < 3; c++) image.data[i * 4 + c] = raw.charCodeAt(i * 3 + c);
+      image.data[i * 4 + 3] = 255;
+    }
+    b.putImageData(image, (x - data.minX) * 16, (z - data.minZ) * 16);
+  }
+}
+
+function box(name) {
+  const [x, z] = name.split(',').map(Number), side = 16 * scale;
+  return [(x - data.minX) * side, (z - data.minZ) * side, side, side];
+}
+
+function draw() {
+  canvas.width = canvas.height = data.size * 16 * scale;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(base, 0, 0, canvas.width, canvas.height);
+  g.fillStyle = 'rgba(255,210,0,.35)';
+  data.claims.forEach(n => g.fillRect(...box(n)));
+  g.lineWidth = 2;
+  g.strokeStyle = '#3ea6ff';
+  data.marks.filter(n => data.chunks[n]).forEach(n => g.strokeRect(...box(n)));
+  g.strokeStyle = '#ff4d4d';
+  g.fillStyle = 'rgba(255,60,60,.35)';
+  picked.forEach(n => { g.fillRect(...box(n)); g.strokeRect(...box(n)); });
+  $('send').disabled = !picked.size;
+  $('info').textContent = `已選 ${picked.size} 個區塊`;
+}
+
+function at(event) {
+  const r = canvas.getBoundingClientRect(), side = 16 * scale;
+  return [data.minX + Math.floor((event.clientX - r.left) / side), data.minZ + Math.floor((event.clientY - r.top) / side)];
+}
+
+canvas.onpointerdown = e => { if (data?.chunks) { from = at(e); canvas.setPointerCapture(e.pointerId); } };
+canvas.onpointerup = e => {
+  if (!from) return;
+  const to = at(e);
+  for (let x = Math.min(from[0], to[0]); x <= Math.max(from[0], to[0]); x++)
+    for (let z = Math.min(from[1], to[1]); z <= Math.max(from[1], to[1]); z++) {
+      const name = `${x},${z}`;
+      if (data.chunks[name]) adding ? picked.add(name) : picked.delete(name);
+    }
+  from = null;
+  draw();
+};
+canvas.onpointermove = e => {
+  if (!data?.chunks) return;
+  const [x, z] = at(e);
+  $('info').textContent = `已選 ${picked.size} 個區塊｜區塊 ${x},${z}｜X ${x * 16}~${x * 16 + 15}、Z ${z * 16}~${z * 16 + 15}`;
+};
+$('mode').onclick = () => { adding = !adding; $('mode').textContent = adding ? '模式：選取' : '模式：取消選取'; };
+$('clear').onclick = () => { picked.clear(); draw(); };
+$('in').onclick = () => { scale = Math.min(6, scale + 1); draw(); };
+$('out').onclick = () => { scale = Math.max(1, scale - 1); draw(); };
+$('send').onclick = async () => {
+  $('send').disabled = true;
+  try {
+    await api('/api/propose', {method: 'POST', body: [...picked].join(';')});
+    picked.clear();
+    draw();
+    $('info').textContent = '已送出，請在伺服器用 /world proposals 審核';
+  } catch (error) { $('info').textContent = error.message; $('send').disabled = false; }
+};
+load();
+</script>
+</body>
+</html>

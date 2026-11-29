@@ -25,7 +25,9 @@ help:
     - "§e/world maintain [世界] §7- §b進入或退出維護（記錄新產生的區塊）"
     - "§e/world mark [半徑] [--force] §7- §b標記要重新生成的區塊；unmark 取消"
     - "§e/world marks §7- §b查看維護中的世界與標記"
-    - "§e/world regen <世界> §7- §b預覽刪除已標記區塊；regen confirm 執行"
+    - "§e/world regen <世界> §7- §b預覽刪除已標記區塊；regen confirm [秒] 排程執行"
+    - "§e/world web [世界] [半徑] §7- §b取得網頁地圖連結"
+    - "§e/world proposals §7- §b審核網頁送出的區塊；approve／reject <編號>"
     - "§e/world restore <備份編號> §7- §b還原刪除的區塊與領地"
     - "§e/world §b開啟管理視窗（主控台顯示說明）"
     - "§e/world list §b列出世界、掛載狀態與玩家數"
@@ -50,15 +52,28 @@ help:
 # msg.<區>.<名>：玩家（或指令執行者）看到的訊息
 # ---------------------------------------------------------------------------
 msg:
+  web:
+    link: "§a網頁地圖（${1} 分鐘內有效，請勿外流）：§b${0}"
   regen:
-    on: "§a世界 ${0} 進入維護：期間新產生的區塊會自動列入重生清單，也可以手動標記。再輸入一次即退出。"
+    entered: "§a世界 ${0} 進入維護：期間新產生的區塊會自動列入重生清單，也可以手動標記。再輸入一次即退出。"
     preview: "§e世界 ${0} 將刪除 ${1} 個區塊（手動 ${2}、維護期間產生 ${3}），會先備份。確認請在 2 分鐘內輸入 /world regen confirm"
     skipped: "§e${0} 個區塊目前有領地，已略過（要刪除請用 --force 重新手動標記）。"
     later: "§7另有 ${0} 個區塊超過一次上限 ${1}，本次不處理（config regen.max-chunks）。"
+    scheduled: "§a已排程刪除 ${0} 個區塊，${1} 秒後開始。/world regen status｜pause｜resume｜cancel"
+    progress: "§b重生進度 ${0}/${1}"
+    paused: "§e已暫停（${0}/${1}），/world regen resume 繼續"
+    stopped: "§e排程已取消，沒有再刪除任何區塊。"
+    cancelled: "§e已停止；已刪除 ${0} 個區塊，備份編號 ${1}，其餘仍保留標記。"
+    closed: "§c這個世界正在重新生成區塊，暫時不能進入"
+    proposed: "§e${0} 從網頁送出 ${1} 的 ${2} 個區塊（編號 ${3}），/world proposals 審核"
+    noProposals: "§7沒有待審核的提案。"
+    proposal: "§e#${0} §7${1}：§b${2} ${3} 個區塊§7（含領地 ${4}）X ${5}、Z ${6}"
+    rejected: "§a已退回提案 ${0}。"
+    approved: "§a已標記 ${0} 個區塊，略過含領地 ${1} 個。接著用 /world regen ${2} 預覽。"
     done: "§a已刪除 ${0} 個區塊，備份編號 ${1}（還原：/world restore ${1}）。請先退出維護再讓人進入，否則重新產生的區塊會再被記錄。"
     restored: "§a已還原 ${0} 個區塊。"
     claimsRestored: "§a已還原 ${0} 塊領地。"
-    off: "§a世界 ${0} 結束維護；標記仍保留。"
+    left: "§a世界 ${0} 結束維護；標記仍保留。"
     marked: "§a已標記 ${0} 個區塊（本世界共 ${1} 個）。目前只做記錄，地圖沒有任何變動。"
     unmarked: "§a已取消 ${0} 個標記（本世界剩 ${1} 個）。"
     refused: "§e${0} 個區塊與領地重疊，未標記：${1}。要強制請加 --force，套用時這些領地會一併刪除。"
@@ -139,7 +154,12 @@ msg:
 # err.<名>：錯誤／拒絕。這些文字會被包進 err.show 顯示給玩家，所以本身不加顏色
 # ---------------------------------------------------------------------------
 err:
+  web:
+    disabled: "網頁地圖未啟用（config web.enabled，改完需重新啟動）"
+    full: "同時開啟的網頁地圖太多，請稍後再試"
   regen:
+    running: "已有重生工作進行中"
+    noJob: "目前沒有重生工作"
     players: "世界裡還有玩家，請全部離開後再執行"
     unload: "區塊 ${0}, ${1} 無法卸載，已停止"
     noPlan: "沒有可確認的預覽，請先執行 /world regen <世界>"
@@ -202,7 +222,9 @@ err:
   reservedName: "「§a${0}§c」是保留字（/tpw 等指令的關鍵字），可改用 §a${1}§c 或 §a${2}"
   usage:
     maintain: "用法：/world maintain [世界]（主控台要指定世界）"
-    regen: "用法：/world regen <世界>，然後 /world regen confirm"
+    regen: "用法：/world regen <世界>｜confirm [秒]｜status｜pause｜resume｜cancel"
+    approve: "用法：/world approve <提案編號> [--force]，或 reject <提案編號>"
+    web: "用法：/world web [世界] [半徑]（主控台要指定世界）"
     restore: "用法：/world restore <備份編號>"
     block: "用法：/world block 世界 x y z 方塊編號[:資料]（例如 236:13 是綠色混凝土）"
     biome: "用法：/world biome [status｜pause｜resume｜restore 世界]"
@@ -310,7 +332,15 @@ ui:
 # log.<名>：後台文字（不加方括號標籤；文字 §b、數字 §a、警告 §e、錯誤 §c）
 # ---------------------------------------------------------------------------
 log:
+  web:
+    plain: "網頁地圖未設定憑證（web.keystore），以未加密的 HTTP 提供"
+    started: "網頁地圖已在連接埠 ${0} 啟用"
+    failed: "網頁地圖啟動失敗"
+    proposalFailed: "網頁提案儲存失敗：${0}"
+    drawFailed: "地圖區塊 ${0} 繪製失敗：${1}"
   regen:
+    failed: "區塊重生失敗"
+    proposal: "${0} 從網頁提出世界 ${1} 的 ${2} 個區塊（編號 ${3}）"
     saveFailed: "重生清單儲存失敗"
     done: "${0} 刪除世界 ${1} 的 ${2} 個區塊，備份 ${3}"
   palette:

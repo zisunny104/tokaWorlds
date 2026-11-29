@@ -48,6 +48,10 @@
 3. 所有玩家離開該世界後，`/world regen <世界>` 預覽、`/world regen confirm` 執行。刪除前會備份到 `plugins/tokaWorlds/regen/`。
 4. `/world restore <備份編號>` 還原；退出維護後，沒還原的區塊在有人經過時重新產生。
 
+`confirm 秒數` 可延後執行；`status`、`pause`、`resume`、`cancel` 控制進行中的工作，執行期間禁止進入該世界。
+
+網頁地圖（`web.enabled`，預設關閉）：`/world web [世界] [半徑]` 取得 30 分鐘有效的連結，在俯視圖上框選後送出；伺服器用 `/world proposals` 查看、`approve`／`reject` 決定。網頁無法刪除任何東西。對外開放時建議設定 `web.keystore` 使用 HTTPS。
+
 目前有領地的自動記錄區塊會略過。一次處理的上限由 `regen.max-chunks` 控制，預設 1，手動標記的優先。
 
 ## 設定 config.yml

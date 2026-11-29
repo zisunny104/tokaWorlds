@@ -53,6 +53,7 @@ public final class Main extends PluginBase implements Listener {
     private BiomeService biome;
     private PaletteService palette;
     private Regen regen;
+    private WebMap web;
     public Messages messages(){return messages;}
     private String t(String key,Object... arguments){return messages.text(key,arguments);}
     private final Map<String,Boolean> mounts=new LinkedHashMap<>();
@@ -89,6 +90,7 @@ public final class Main extends PluginBase implements Listener {
             getServer().getPluginManager().registerEvents(this,this);getServer().getPluginManager().registerEvents(new LegacyItems(this),this);
             loadWorlds();
             regen=new Regen(this,store,messages);getServer().getPluginManager().registerEvents(regen,this);
+            web=new WebMap(this,regen,messages);web.start();
             biome=new BiomeService(this,store,messages,line->getLogger().info(line),line->getLogger().warning(line));biome.start();
             palette=new PaletteService(this,store,messages,line->getLogger().info(line),line->getLogger().warning(line));palette.start();
         } catch(Exception error) {getLogger().error(t("log.initFailed"),error);getServer().getPluginManager().disablePlugin(this);}
@@ -119,7 +121,7 @@ public final class Main extends PluginBase implements Listener {
         if(registered==null)return;
         // Built aside and swapped in whole: the network thread encodes the command list at any moment, and a half-built map would leave enum references dangling.
         var rebuiltParams = new java.util.HashMap<String, cn.nukkit.command.data.CommandParameter[]>();
-        CommandParameter action=CommandParameter.newEnum("action",new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block","maintain","mark","unmark","marks","regen","restore"});
+        CommandParameter action=CommandParameter.newEnum("action",new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block","maintain","mark","unmark","marks","regen","restore","web","proposals","approve","reject"});
         rebuiltParams.put("action",new CommandParameter[]{action});
         CommandParameter world=names.length==0?CommandParameter.newType("world",CommandParamType.STRING):CommandParameter.newEnum("world",new cn.nukkit.command.data.CommandEnum("Worlds",names));
         rebuiltParams.put("mount",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"mount"}),world});
@@ -409,7 +411,7 @@ public final class Main extends PluginBase implements Listener {
     }
     @EventHandler(priority=EventPriority.HIGHEST) public void playerCommand(PlayerCommandPreprocessEvent event){if(frozen.containsKey(event.getPlayer().getUniqueId())){event.setCancelled();event.getPlayer().sendMessage(t("msg.maintenance.busy"));}}
     @EventHandler public void join(PlayerJoinEvent event){getServer().getScheduler().scheduleDelayedTask(this,()->{if(event.getPlayer().isOnline()&&!busy)returnPlayer(event.getPlayer());},20);}
-    @Override public void onDisable(){if(regen!=null)regen.flush();if(biome!=null)biome.stop();if(palette!=null)palette.stop();if(scheduled!=null)scheduled.cancel();forms.clear();queries.clear();resends.values().forEach(cn.nukkit.scheduler.TaskHandler::cancel);resends.clear();releasePlayers();maintenance.clear();busy=false;if(store!=null)try{store.close();}catch(Exception error){getLogger().error(t("log.closeFailed"),error);}storageHealthy=false;}
+    @Override public void onDisable(){if(web!=null)web.stop();if(regen!=null)regen.stop();if(biome!=null)biome.stop();if(palette!=null)palette.stop();if(scheduled!=null)scheduled.cancel();forms.clear();queries.clear();resends.values().forEach(cn.nukkit.scheduler.TaskHandler::cancel);resends.clear();releasePlayers();maintenance.clear();busy=false;if(store!=null)try{store.close();}catch(Exception error){getLogger().error(t("log.closeFailed"),error);}storageHealthy=false;}
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args) {
         String sub=args.length==0?(sender instanceof Player?"menu":"help"):args[0].toLowerCase(Locale.ROOT);
         if(sub.equals("return")&&sender instanceof Player player){if(!busy)returnPlayer(player);return true;}
@@ -455,6 +457,8 @@ public final class Main extends PluginBase implements Listener {
                 case "marks" -> regen.list(sender);
                 case "regen" -> regen.regen(sender,args);
                 case "restore" -> regen.restore(sender,args);
+                case "web" -> web.open(sender,args);
+                case "proposals","approve","reject" -> regen.review(sender,sub,args);
                 case "reload" -> {reloadConfig();messages.language(getConfig().getString("language","zh-TW"));refreshCommands();sender.sendMessage(t("msg.reloaded"));}
                 default -> sender.sendMessage(t("cmd.worlds.usage"));
             }

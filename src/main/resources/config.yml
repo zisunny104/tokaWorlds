@@ -104,3 +104,18 @@ palette-repair:
 # 區塊重生：一次最多刪除幾個區塊。先用單一區塊確認重生與還原正常，再調高。
 regen:
   max-chunks: 1
+  # 排程執行時每個 tick 處理幾個區塊。
+  chunks-per-tick: 1
+
+# 網頁地圖：只能框選區塊送出提案，要在伺服器同意才會標記。變更後需重新啟動。
+web:
+  enabled: false
+  bind: 0.0.0.0
+  port: 8805
+  # 給管理員看的網址開頭，例如 https://map.example.com:8805
+  public-url: ""
+  # PKCS12 憑證檔路徑與密碼；留空則是未加密的 HTTP。
+  keystore: ""
+  keystore-password: ""
+  # 畫地圖時每個 tick 處理幾個區塊。
+  chunks-per-tick: 2
