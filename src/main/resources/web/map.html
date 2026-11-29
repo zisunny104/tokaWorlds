@@ -40,6 +40,10 @@ ul{list-style:none;margin:0;padding:0}
 li{display:flex;align-items:center;gap:8px}
 i{width:16px;height:16px;border:3px solid}
 #send{padding:10px}
+#fold{align-self:flex-end;flex:none;width:40px;height:40px;min-width:0;padding:5px 5px 8px;display:grid;place-items:center}
+#fold svg{width:24px;height:24px;fill:#fff;filter:drop-shadow(2px 2px 0 var(--shade))}
+#fold .open,aside.closed #fold .shut{display:none}
+aside.closed #fold .open{display:block}
 #message{margin:0;min-height:3em;font-size:13px}
 @media (max-width:720px){
   main{padding:64px 16px 240px}
@@ -71,7 +75,10 @@ i{width:16px;height:16px;border:3px solid}
 </nav>
 <main><canvas width="0" height="0"></canvas></main>
 <aside>
-  <button id="fold" aria-expanded="true">收合資訊</button>
+  <button id="fold" aria-expanded="true" aria-label="收合資訊" title="收合資訊">
+    <svg class="shut" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 1h10v1H1zM1 10h10v1H1zM1 2h1v8H1zM10 2h1v8h-1zM7 2h1v8H7zM3 3h1v1H3zM4 4h1v1H4zM5 5h1v2H5zM4 7h1v1H4zM3 8h1v1H3z"/></svg>
+    <svg class="open" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 1h10v1H1zM1 10h10v1H1zM1 2h1v8H1zM10 2h1v8h-1zM5 3h2v1H5zM4 5h3v1H4zM5 6h2v2H5zM4 8h4v1H4z"/></svg>
+  </button>
   <section>
     <h2>已選區塊</h2>
     <div class="big" id="count">0</div>
@@ -270,6 +277,13 @@ function mode(value) {
   for (const id of ['move', 'add', 'remove']) $(id).setAttribute('aria-pressed', id === value);
   canvas.style.cursor = moving ? 'grab' : 'crosshair';
 }
+$('fold').onclick = () => {
+  const closed = document.querySelector('aside').classList.toggle('closed');
+  const label = closed ? '顯示資訊' : '收合資訊';
+  $('fold').title = label;
+  $('fold').setAttribute('aria-label', label);
+  $('fold').setAttribute('aria-expanded', !closed);
+};
 $('move').onclick = () => mode('move');
 $('add').onclick = () => mode('add');
 $('remove').onclick = () => mode('remove');
