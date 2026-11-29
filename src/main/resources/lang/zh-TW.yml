@@ -22,13 +22,6 @@ cmd:
 help:
   # /world help [頁]：第 1 頁是最常用的，之後每頁以一行說明主題。標題由 msg.helpTitle 產生
   worlds:
-    - "§e/world maintain [世界] §7- §b進入或退出維護（記錄新產生的區塊）"
-    - "§e/world mark [半徑] [--force] §7- §b標記要重新生成的區塊；unmark 取消"
-    - "§e/world marks §7- §b查看維護中的世界與標記"
-    - "§e/world regen §7- §b看進度；regen <世界> 預覽，confirm [秒] 執行"
-    - "§e/world web [世界] [半徑] §7- §b取得網頁地圖連結"
-    - "§e/world proposals §7- §b查看網頁提案；approve <編號> 同意並刪除，reject <編號> 退回"
-    - "§e/world restore [備份編號] §7- §b列出備份，或還原區塊與領地"
     - "§e/world §b開啟管理視窗（主控台顯示說明）"
     - "§e/world list §b列出世界、掛載狀態與玩家數"
     - "§e/world mount <世界> §b加入待辦：掛載"
@@ -42,6 +35,14 @@ help:
     - "§e/world confirm [秒] §b排程執行，延遲 0～3600 秒，預設 0"
     - "§e/world clear §b清空自己的待辦"
     - "§e/world cancel §b工作開始前取消排程，待辦保留"
+    - "§b區塊重生與網頁地圖："
+    - "§e/world maintain [世界] §7- §b進入或退出維護（記錄新產生的區塊）"
+    - "§e/world mark [半徑] [--force] §7- §b標記要重新生成的區塊；unmark 取消"
+    - "§e/world marks §7- §b查看維護中的世界與標記"
+    - "§e/world regen §7- §b看進度；regen <世界> 預覽，confirm [秒] 執行"
+    - "§e/world web [世界] [半徑] §7- §b取得網頁地圖連結"
+    - "§e/world proposals §7- §b查看網頁提案；approve <編號> 同意並刪除，reject <編號> 退回"
+    - "§e/world restore [備份編號] §7- §b列出備份，或還原區塊與領地"
     - "§b其他："
     - "§e/world resend [半徑] §b重送周圍的樓梯、柵欄、玻璃片、牆、門與柵欄門（1～48，預設 16），只影響自己的畫面"
     - "§e/world biome [status｜pause｜resume｜restore 世界] §b生物群系自動修復：查看進度、暫停、繼續、還原備份"
@@ -301,6 +302,9 @@ ui:
     plan:
       title: "待辦與排程"
       body: "待辦列表按「檢查並排程」，通過後選延遲秒數並勾選確認，就會排程執行。\n工作開始前可取消排程，待辦會保留。"
+    regen:
+      title: "區塊重生與網頁地圖"
+      body: "選單的「區塊重生」可以進入維護、標記腳下區塊、刪除標記區塊、查看進度、審核網頁提案與還原備份。\n刪除前一定先備份；世界裡有人時，等全部離開才開始。\n網頁地圖只能框選送出提案，同意後才會刪除。"
     other:
       title: "其他"
       body: "重送周圍方塊：把樓梯、柵欄、牆、門重新送給自己，只影響自己的畫面。\n維護後沒有自動返回時，按「返回維護前位置」。"

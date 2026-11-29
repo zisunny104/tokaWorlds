@@ -11,13 +11,6 @@ cmd:
 
 help:
   worlds:
-    - "§e/world maintain [world] §7- §bEnter or leave maintenance (records newly generated chunks)"
-    - "§e/world mark [radius] [--force] §7- §bMark chunks to regenerate; unmark removes the marks"
-    - "§e/world marks §7- §bShow worlds in maintenance and their marks"
-    - "§e/world regen §7- §bShow progress; regen <world> previews, confirm [seconds] runs"
-    - "§e/world web [world] [radius] §7- §bGet a web map link"
-    - "§e/world proposals §7- §bList web proposals; approve <id> accepts and deletes, reject <id> declines"
-    - "§e/world restore [backup id] §7- §bList backups, or restore chunks and claims"
     - "§e/world §bOpen the management window (console shows help)"
     - "§e/world list §bList worlds, mount state and player counts"
     - "§e/world mount <world> §bAdd to the plan: mount"
@@ -31,6 +24,14 @@ help:
     - "§e/world confirm [seconds] §bSchedule it, delay 0 to 3600 seconds, default 0"
     - "§e/world clear §bClear your plan"
     - "§e/world cancel §bCancel the schedule before work starts; the plan is kept"
+    - "§bChunk regeneration and web map:"
+    - "§e/world maintain [world] §7- §bEnter or leave maintenance (records newly generated chunks)"
+    - "§e/world mark [radius] [--force] §7- §bMark chunks to regenerate; unmark removes the marks"
+    - "§e/world marks §7- §bShow worlds in maintenance and their marks"
+    - "§e/world regen §7- §bShow progress; regen <world> previews, confirm [seconds] runs"
+    - "§e/world web [world] [radius] §7- §bGet a web map link"
+    - "§e/world proposals §7- §bList web proposals; approve <id> accepts and deletes, reject <id> declines"
+    - "§e/world restore [backup id] §7- §bList backups, or restore chunks and claims"
     - "§bOther:"
     - "§e/world resend [radius] §bResend nearby stairs, fences, panes, walls, doors and gates (1 to 48, default 16); affects only your own view"
     - "§e/world biome [status|pause|resume|restore world] §bAutomatic biome repair: progress, pause, resume, restore a backup"
@@ -229,6 +230,9 @@ ui:
     plan:
       title: "Plan and schedule"
       body: "In the plan, press 'Check and schedule'; if it passes, choose a delay and tick confirm to schedule it.\nYou can cancel before work starts; the plan is kept."
+    regen:
+      title: "Chunk regeneration and web map"
+      body: "'Chunk regeneration' in the menu starts maintenance, marks the chunk you stand on, deletes marked chunks, shows progress, reviews web proposals and restores backups.\nA backup is always made first; if players are in the world it waits until they leave.\nThe web map only sends proposals; nothing is deleted until you approve."
     other:
       title: "Other"
       body: "Resend nearby blocks: sends stairs, fences, walls and doors to you again, in your own view only.\nIf you were not returned after maintenance, press 'Back to my position'."

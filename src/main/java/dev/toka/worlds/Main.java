@@ -111,6 +111,36 @@ public final class Main extends PluginBase implements Listener {
         try {suggestWorldCommands();}catch(java.io.IOException e){getLogger().warning(t("log.suggestFailed",e.getMessage()));return;}
         for(Player player:getServer().getOnlinePlayers().values())player.sendCommandData();
     }
+    /** Arguments of the regeneration, web map and repair sub-commands. */
+    private static void regenParameters(Map<String, CommandParameter[]> out, String[] names) {
+        var worlds = names.length == 0 ? null : new cn.nukkit.command.data.CommandEnum("Worlds", names);
+        CommandParameter world = worlds == null ? CommandParameter.newType("world", CommandParamType.STRING) : CommandParameter.newEnum("world", worlds);
+        CommandParameter anyWorld = worlds == null ? CommandParameter.newType("world", true, CommandParamType.STRING) : CommandParameter.newEnum("world", true, worlds);
+        CommandParameter radius = CommandParameter.newType("radius", true, CommandParamType.INT);
+        CommandParameter force = CommandParameter.newEnum("force", true, new cn.nukkit.command.data.CommandEnum("WorldForce", "--force"));
+        out.put("maintain", new CommandParameter[]{word("maintain"), anyWorld});
+        out.put("mark", new CommandParameter[]{word("mark"), radius, force});
+        out.put("mark-force", new CommandParameter[]{word("mark"), word("--force")});
+        out.put("unmark", new CommandParameter[]{word("unmark"), radius});
+        out.put("marks", new CommandParameter[]{word("marks")});
+        out.put("regen-control", new CommandParameter[]{word("regen"), CommandParameter.newEnum("state", true, new cn.nukkit.command.data.CommandEnum("WorldRegenState", "status", "pause", "resume", "cancel"))});
+        out.put("regen-confirm", new CommandParameter[]{word("regen"), word("confirm"), CommandParameter.newType("delay_seconds", true, CommandParamType.INT)});
+        out.put("regen-world", new CommandParameter[]{word("regen"), world});
+        out.put("restore", new CommandParameter[]{word("restore"), CommandParameter.newType("backup_id", true, CommandParamType.STRING)});
+        out.put("web", new CommandParameter[]{word("web"), anyWorld, radius});
+        out.put("proposals", new CommandParameter[]{word("proposals")});
+        out.put("approve", new CommandParameter[]{word("approve"), CommandParameter.newType("id", true, CommandParamType.INT), force});
+        out.put("approve-force", new CommandParameter[]{word("approve"), word("--force")});
+        out.put("reject", new CommandParameter[]{word("reject"), CommandParameter.newType("id", true, CommandParamType.INT)});
+        var control = new cn.nukkit.command.data.CommandEnum("WorldScanState", "status", "pause", "resume");
+        out.put("biome", new CommandParameter[]{word("biome"), CommandParameter.newEnum("state", true, control)});
+        out.put("biome-restore", new CommandParameter[]{word("biome"), word("restore"), world});
+        out.put("palette", new CommandParameter[]{word("palette"), CommandParameter.newEnum("state", true, control)});
+    }
+    /** A fixed word; the enum name is made from the word so that equal names always mean equal values. */
+    private static CommandParameter word(String value) {
+        return CommandParameter.newEnum(value.replace("-", ""), new cn.nukkit.command.data.CommandEnum("WorldWord_" + value.replace("-", ""), value));
+    }
     /** For worlds that appear on disk without going through this plugin. */
     private void refreshIfChanged() {
         try {if(!paths.names().equals(suggested))refreshCommands();}catch(java.io.IOException ignored){}
@@ -134,6 +164,7 @@ public final class Main extends PluginBase implements Listener {
         for(String word:List.of("plan","check","clear","cancel","list","return","reload"))
             rebuiltParams.put(word,new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("Worlds"+Character.toUpperCase(word.charAt(0))+word.substring(1),word))});
         rebuiltParams.put("help",new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("WorldsHelp","help")),CommandParameter.newType("page",true,CommandParamType.INT)});
+        regenParameters(rebuiltParams, names);
         registered.setCommandParameters(rebuiltParams);
     }
 
@@ -566,7 +597,7 @@ public final class Main extends PluginBase implements Listener {
     private void showHelp(Player player) {
         Buttons help=new Buttons(player,t("ui.help.title"),"");
         help.back(()->showMenu(player,0));
-        for(String[] topic:new String[][]{{t("ui.help.worlds.title"),t("ui.help.worlds.body")},{t("ui.help.plan.title"),t("ui.help.plan.body")},{t("ui.help.other.title"),t("ui.help.other.body")}})
+        for(String[] topic:new String[][]{{t("ui.help.worlds.title"),t("ui.help.worlds.body")},{t("ui.help.plan.title"),t("ui.help.plan.body")},{t("ui.help.regen.title"),t("ui.help.regen.body")},{t("ui.help.other.title"),t("ui.help.other.body")}})
             help.add(topic[0],ICON_HELP,()->new Buttons(player,topic[0],topic[1]).back(()->showHelp(player)).show());
         help.close().show();
     }
