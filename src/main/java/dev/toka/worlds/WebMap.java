@@ -327,7 +327,12 @@ final class WebMap implements Listener {
         if (fillWorlds.isEmpty()) {
             if (System.currentTimeMillis() < nextRound) return;
             nextRound = System.currentTimeMillis() + ROUND_REST;
-            plugin.getServer().getLevels().values().forEach(level -> fillWorlds.add(level.getFolderName()));
+            // The world people join comes first; the rest can take their time.
+            Level main = plugin.getServer().getDefaultLevel();
+            if (main != null) fillWorlds.add(main.getFolderName());
+            plugin.getServer().getLevels().values().forEach(level -> {
+                if (level != main) fillWorlds.add(level.getFolderName());
+            });
         }
         String name = fillWorlds.poll();
         Level level = name == null ? null : plugin.getServer().getLevelByName(name);
