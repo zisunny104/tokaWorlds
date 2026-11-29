@@ -6,7 +6,7 @@
 <title>世界維護地圖</title>
 <style>
 /* Game-menu look: square corners, two-tone bevels and hard text shadows. Everything is drawn with CSS, nothing is loaded. */
-:root{color-scheme:dark;--ink:#fff;--shade:#3f3f3f;--panel:#c6c6c6;--panel-ink:#303030;--pick:#ff5555;--claim:#ffaa00;--mark:#55ffff}
+:root{color-scheme:dark;--ink:#fff;--shade:#3f3f3f;--panel:#000000b8;--panel-ink:#e8e8e8;--pick:#ff5555;--claim:#ffaa00;--mark:#55ffff}
 *{box-sizing:border-box;border-radius:0}
 body{margin:0;height:100dvh;overflow:hidden;font:bold 15px/1.5 "Cascadia Mono",Consolas,"Noto Sans TC","Microsoft JhengHei",monospace;color:var(--ink);background:#2b2018;-webkit-font-smoothing:none}
 /* dirt */
@@ -26,10 +26,10 @@ button:disabled{background:#2f2f2f;box-shadow:none;color:#8b8b8b;text-shadow:non
 main{position:fixed;inset:0;overflow:auto;display:flex;padding:72px 300px 96px 32px}
 /* the map sits in a framed item-map */
 canvas{margin:auto;flex:none;image-rendering:pixelated;cursor:crosshair;touch-action:none;border:8px solid #d9c9a0;outline:4px solid #5c4321;box-shadow:0 0 0 4px #5c4321,8px 8px 0 4px #00000066}
-aside{position:fixed;z-index:1;top:12px;right:12px;width:264px;max-height:calc(100dvh - 24px);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:3px solid #000;box-shadow:inset 3px 3px 0 #fff,inset -3px -3px 0 #555,6px 6px 0 #00000055}
+aside{position:fixed;z-index:1;top:12px;right:12px;width:264px;max-height:calc(100dvh - 24px);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:2px solid #000;box-shadow:inset 2px 2px 0 #ffffff26,6px 6px 0 #00000055}
 aside.closed>:not(#fold){display:none}
 aside.closed{width:auto}
-section{background:#8b8b8b;color:#fff;text-shadow:2px 2px 0 var(--shade);padding:8px 10px;border:2px solid;border-color:#373737 #fff #fff #373737}
+section{background:#ffffff12;color:#fff;text-shadow:2px 2px 0 var(--shade);padding:8px 10px;border:2px solid;border-color:#000 #ffffff2e #ffffff2e #000}
 section h2{font-size:13px;margin:0 0 4px;color:#ffff55}
 .big{font-size:34px;line-height:1.2}
 dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
