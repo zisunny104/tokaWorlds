@@ -52,6 +52,7 @@ public final class Main extends PluginBase implements Listener {
     private Messages messages;
     private BiomeService biome;
     private PaletteService palette;
+    private Regen regen;
     public Messages messages(){return messages;}
     private String t(String key,Object... arguments){return messages.text(key,arguments);}
     private final Map<String,Boolean> mounts=new LinkedHashMap<>();
@@ -87,6 +88,7 @@ public final class Main extends PluginBase implements Listener {
             if(recovery!=null) getLogger().error(t("log.recoveryPending",recovery));
             getServer().getPluginManager().registerEvents(this,this);getServer().getPluginManager().registerEvents(new LegacyItems(this),this);
             loadWorlds();
+            regen=new Regen(this,store,messages);getServer().getPluginManager().registerEvents(regen,this);
             biome=new BiomeService(this,store,messages,line->getLogger().info(line),line->getLogger().warning(line));biome.start();
             palette=new PaletteService(this,store,messages,line->getLogger().info(line),line->getLogger().warning(line));palette.start();
         } catch(Exception error) {getLogger().error(t("log.initFailed"),error);getServer().getPluginManager().disablePlugin(this);}
@@ -117,7 +119,7 @@ public final class Main extends PluginBase implements Listener {
         if(registered==null)return;
         // Built aside and swapped in whole: the network thread encodes the command list at any moment, and a half-built map would leave enum references dangling.
         var rebuiltParams = new java.util.HashMap<String, cn.nukkit.command.data.CommandParameter[]>();
-        CommandParameter action=CommandParameter.newEnum("action",new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block"});
+        CommandParameter action=CommandParameter.newEnum("action",new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block","maintain","mark","unmark","marks"});
         rebuiltParams.put("action",new CommandParameter[]{action});
         CommandParameter world=names.length==0?CommandParameter.newType("world",CommandParamType.STRING):CommandParameter.newEnum("world",new cn.nukkit.command.data.CommandEnum("Worlds",names));
         rebuiltParams.put("mount",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"mount"}),world});
@@ -448,6 +450,9 @@ public final class Main extends PluginBase implements Listener {
                     }
                 }
                 case "block" -> setBlock(sender,args);
+                case "maintain" -> regen.maintain(sender,args);
+                case "mark","unmark" -> {if(!(sender instanceof Player self))throw new IllegalArgumentException(t("err.playerOnly"));regen.mark(self,args,sub.equals("mark"));}
+                case "marks" -> regen.list(sender);
                 case "reload" -> {reloadConfig();messages.language(getConfig().getString("language","zh-TW"));refreshCommands();sender.sendMessage(t("msg.reloaded"));}
                 default -> sender.sendMessage(t("cmd.worlds.usage"));
             }
