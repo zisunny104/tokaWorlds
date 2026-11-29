@@ -37,6 +37,47 @@ public class LangFileTest {
         }
     }
 
+    /** Every language has the same keys with the same arguments. */
+    @Test
+    public void englishMatchesChinese() throws IOException {
+        assertEquals(arguments("zh-TW"), arguments("en-US"));
+    }
+
+    @Test
+    public void webPageHasEveryText() throws IOException {
+        TreeSet<String> keys = fileKeys();
+        for (String name : WebMap.PAGE_TEXTS) assertTrue(name, keys.contains("web." + name));
+        try (InputStream stream = getClass().getResourceAsStream("/web/map.html")) {
+            Messages messages = new Messages(getClass().getClassLoader(), Path.of("target", "no-lang-folder"), "en-US", null);
+            String page = new String(WebMap.localised(new String(stream.readAllBytes(), StandardCharsets.UTF_8), messages), StandardCharsets.UTF_8);
+            assertTrue(page.contains("lang=\"en-US\"") && page.contains("Send for review"));
+            assertFalse(page.contains("/*TEXT*/"));
+            Matcher used = Pattern.compile("(?:data-[ta]=\"|text\\(')([A-Za-z]+)").matcher(page);
+            while (used.find()) assertTrue(used.group(1), WebMap.PAGE_TEXTS.contains(used.group(1)));
+        }
+    }
+
+    private static java.util.TreeMap<String, String> arguments(String language) throws IOException {
+        java.util.TreeMap<String, String> out = new java.util.TreeMap<>();
+        try (InputStream stream = LangFileTest.class.getResourceAsStream("/lang/" + language + ".yml")) {
+            Object root = new Yaml().load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+            TreeSet<String> keys = new TreeSet<>();
+            flatten("", (Map<?, ?>) root, keys);
+            for (String key : keys) {
+                Object node = root;
+                for (String part : key.split("\\.")) {
+                    Map<?, ?> map = (Map<?, ?>) node;
+                    node = map.get(part);
+                }
+                TreeSet<String> used = new TreeSet<>();
+                Matcher matcher = Pattern.compile("\\$?\\{\\d+}").matcher(String.valueOf(node));
+                while (matcher.find()) used.add(matcher.group());
+                out.put(key, used.toString());
+            }
+        }
+        return out;
+    }
+
     private static TreeSet<String> fileKeys() throws IOException {
         TreeSet<String> keys = new TreeSet<>();
         try (InputStream stream = LangFileTest.class.getClassLoader().getResourceAsStream("lang/zh-TW.yml")) {

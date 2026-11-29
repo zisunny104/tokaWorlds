@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-Hant-TW">
+<html lang="/*LANG*/">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>世界維護地圖</title>
+<title></title>
 <style>
 @font-face{font-family:toka-pixel;src:url(/font.woff2) format("woff2");font-display:swap}
 :root{color-scheme:dark;--ink:#fff;--shade:#3f3f3f;--panel:#000000b8;--panel-ink:#e8e8e8;--pick:#ff5555;--claim:#ffaa00;--mark:#55ffff}
@@ -61,44 +61,50 @@ aside.closed #fold .open{display:block}
 </head>
 <body>
 <header class="float">
-  <h1 id="title">世界維護地圖</h1>
-  <span id="status">載入中…</span>
+  <h1 id="title" data-t="title"></h1>
+  <span id="status" data-t="loading"></span>
 </header>
-<nav class="float tools" aria-label="編輯工具">
-  <button id="move" aria-pressed="false">移動</button>
-  <button id="add" aria-pressed="true">選取</button>
-  <button id="remove" aria-pressed="false">取消選取</button>
-  <button id="clear" disabled>清除</button>
-  <button id="refresh">更新</button>
-  <button id="out" aria-label="縮小">－</button>
-  <button id="in" aria-label="放大">＋</button>
+<nav class="float tools" data-a="tools">
+  <button id="move" aria-pressed="false" data-t="move"></button>
+  <button id="add" aria-pressed="true" data-t="add"></button>
+  <button id="remove" aria-pressed="false" data-t="remove"></button>
+  <button id="clear" disabled data-t="clear"></button>
+  <button id="refresh" data-t="refresh"></button>
+  <button id="out" data-a="zoomOut">－</button>
+  <button id="in" data-a="zoomIn">＋</button>
 </nav>
 <main><canvas width="0" height="0"></canvas></main>
 <aside>
-  <button id="fold" aria-expanded="true" aria-label="收合資訊" title="收合資訊">
+  <button id="fold" aria-expanded="true" data-a="fold">
     <svg class="shut" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 1h10v1H1zM1 10h10v1H1zM1 2h1v8H1zM10 2h1v8h-1zM7 2h1v8H7zM3 3h1v1H3zM4 4h1v1H4zM5 5h1v2H5zM4 7h1v1H4zM3 8h1v1H3z"/></svg>
     <svg class="open" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 1h10v1H1zM1 10h10v1H1zM1 2h1v8H1zM10 2h1v8h-1zM5 3h2v1H5zM4 5h3v1H4zM5 6h2v2H5zM4 8h4v1H4z"/></svg>
   </button>
   <section>
-    <h2>已選區塊</h2>
+    <h2 data-t="picked"></h2>
     <div class="big" id="count">0</div>
   </section>
   <section>
-    <h2>游標位置</h2>
-    <dl><dt>區塊</dt><dd id="chunk">—</dd><dt>X</dt><dd id="x">—</dd><dt>Z</dt><dd id="z">—</dd></dl>
+    <h2 data-t="cursor"></h2>
+    <dl><dt data-t="chunk"></dt><dd id="chunk">—</dd><dt>X</dt><dd id="x">—</dd><dt>Z</dt><dd id="z">—</dd></dl>
   </section>
   <section class="extra">
-    <h2>圖例</h2>
+    <h2 data-t="legend"></h2>
     <ul>
-      <li><i style="border-color:var(--pick);background:color-mix(in srgb,var(--pick) 35%,transparent)"></i>本次選取</li>
-      <li><i style="border-color:var(--claim);background:color-mix(in srgb,var(--claim) 35%,transparent)"></i>有領地</li>
-      <li><i style="border-color:var(--mark)"></i>已標記</li>
+      <li><i style="border-color:var(--pick);background:color-mix(in srgb,var(--pick) 35%,transparent)"></i><span data-t="legendPick"></span></li>
+      <li><i style="border-color:var(--claim);background:color-mix(in srgb,var(--claim) 35%,transparent)"></i><span data-t="legendClaim"></span></li>
+      <li><i style="border-color:var(--mark)"></i><span data-t="legendMark"></span></li>
     </ul>
   </section>
-  <button class="primary" id="send" disabled>送出審核</button>
+  <button class="primary" id="send" disabled data-t="send"></button>
   <p id="message" role="status"></p>
 </aside>
 <script>
+/* the server puts the texts of its language here */
+const TEXT = /*TEXT*/{};
+const text = (key, value) => (TEXT[key] ?? key).replaceAll('{0}', value);
+document.querySelectorAll('[data-t]').forEach(e => e.textContent = text(e.dataset.t));
+document.querySelectorAll('[data-a]').forEach(e => { e.setAttribute('aria-label', text(e.dataset.a)); if (e.id === 'fold') e.title = text(e.dataset.a); });
+document.title = text('title');
 const key = location.hash.slice(1);
 const canvas = document.querySelector('canvas'), g = canvas.getContext('2d');
 const $ = id => document.getElementById(id);
@@ -109,7 +115,7 @@ const picked = new Set();
 
 function api(path, options = {}) {
   return fetch(path, {...options, headers: {'X-Key': key}}).then(r => {
-    if (!r.ok) throw new Error(r.status === 403 ? '連結已失效，請在遊戲內重新取得' : '伺服器拒絕了這個要求');
+    if (!r.ok) throw new Error(text(r.status === 403 ? 'expired' : 'refused'));
     return r;
   });
 }
@@ -119,11 +125,11 @@ async function load() {
     data = await (await api('/api/map')).json();
     $('title').textContent = data.world;
     if (!data.chunks) {
-      $('status').textContent = `地圖繪製中 ${Math.floor(data.done * 100 / (data.size * data.size))}%`;
+      $('status').textContent = text('drawing', Math.floor(data.done * 100 / (data.size * data.size)));
       data = null;
       return setTimeout(load, 2000);
     }
-    $('status').textContent = `${data.size} × ${data.size} 區塊`;
+    $('status').textContent = text('size', data.size);
     paint();
     if (framed) return draw();
     framed = true;
@@ -279,7 +285,7 @@ function mode(value) {
 }
 $('fold').onclick = () => {
   const closed = document.querySelector('aside').classList.toggle('closed');
-  const label = closed ? '顯示資訊' : '收合資訊';
+  const label = text(closed ? 'unfold' : 'fold');
   $('fold').title = label;
   $('fold').setAttribute('aria-label', label);
   $('fold').setAttribute('aria-expanded', !closed);
@@ -290,10 +296,10 @@ $('remove').onclick = () => mode('remove');
 $('refresh').onclick = async () => {
   try {
     await api('/api/refresh', {method: 'POST'});
-    $('message').textContent = '正在重新繪製目前的地圖範圍';
+    $('message').textContent = text('redrawing');
     data = null;
     load();
-  } catch (error) { $('message').textContent = '剛更新過，請稍後再試'; }
+  } catch (error) { $('message').textContent = text('tooSoon'); }
 };
 $('clear').onclick = () => { picked.clear(); draw(); };
 $('in').onclick = () => step(1);
@@ -305,7 +311,7 @@ $('send').onclick = async () => {
     const sent = picked.size;
     picked.clear();
     draw();
-    $('message').textContent = `已送出 ${sent} 個區塊。請在伺服器用 /world proposals 審核。`;
+    $('message').textContent = text('sent', sent);
   } catch (error) { $('message').textContent = error.message; $('send').disabled = false; }
 };
 load();

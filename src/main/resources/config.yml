@@ -1,6 +1,6 @@
 # tokaWorlds 設定檔。修改後需重啟伺服器才會生效。
 
-# 插件使用的語言，對應 jar 內 lang/ 資料夾的語系檔。目前只有繁體中文：zh-TW。
+# 插件使用的語言，對應 jar 內 lang/ 資料夾的語系檔。內建 zh-TW 與 en-US，網頁地圖也跟著切換。
 # 想修改個別文字，可把同名檔放進 plugins/tokaWorlds/lang/（例如 zh-TW.yml），沒寫到的文字仍使用內建的。
 language: zh-TW
 

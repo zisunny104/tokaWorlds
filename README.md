@@ -54,7 +54,7 @@
 
 | key | 預設 | 說明 |
 | --- | --- | --- |
-| `language` | `zh-TW` | 訊息語言 |
+| `language` | `zh-TW` | 訊息與網頁地圖的語言：`zh-TW`、`en-US` |
 | `reserved-names` | help、list、set、del、edit | 不可作為世界名稱的字 |
 | `link-on-rename` | `true` | 更名時是否預設連動相容版本 tokaPortal 與 tokaLand 的資料 |
 | `storage.backend` | `sqlite` | 儲存格式：`sqlite`、`json`、`yaml`；切換前需停服並搬遷資料，不能只改設定 |

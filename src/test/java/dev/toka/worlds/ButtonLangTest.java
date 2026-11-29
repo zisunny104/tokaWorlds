@@ -15,7 +15,7 @@ public class ButtonLangTest {
     }
 
     @Test public void buttonTextsHaveNoColourExceptLeadingRed() throws Exception {
-        for (String file : new String[]{"zh-TW.yml"}) {
+        for (String file : new String[]{"zh-TW.yml", "en-US.yml"}) {
             try (InputStream in = ButtonLangTest.class.getResourceAsStream("/lang/" + file)) {
                 Object root = new Yaml().load(in);
                 for (String key : KEYS) {

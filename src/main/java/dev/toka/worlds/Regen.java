@@ -500,7 +500,7 @@ final class Regen implements Listener {
                 if (claimed(world, x, z)) withClaims++;
             }
             list.add(new ProposalInfo(entry.getKey(), proposal.get("by").getAsString(), world, proposal.getAsJsonArray("chunks").size(),
-                    withClaims, "X " + minX + "~" + maxX + "、Z " + minZ + "~" + maxZ));
+                    withClaims, t("msg.regen.area", minX, maxX, minZ, maxZ)));
         }
         return list;
     }

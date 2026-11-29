@@ -80,7 +80,7 @@ final class WebMap implements Listener {
     private final SecureRandom random = new SecureRandom();
     private HttpServer server;
     private ExecutorService workers;
-    private byte[] page;
+    private String page;
     private boolean https;
     private TileCache cache;
     /** Idle filling: the world being filled and how far its spiral around the spawn has come. */
@@ -94,12 +94,26 @@ final class WebMap implements Listener {
 
     private String t(String key, Object... args) { return messages.text(key, args); }
 
+    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "send", "expired", "refused", "drawing", "size", "redrawing", "tooSoon", "sent");
+
+    /** The page in the current language; its texts are the web.* keys and are put in at every request, so a reload shows. */
+    static byte[] localised(String page, Messages messages) {
+        JsonObject texts = new JsonObject();
+        for (String key : PAGE_TEXTS) {
+            String full = "web." + key;
+            texts.addProperty(key, messages.text(full));
+        }
+        // Gson writes < and > as escapes, so a text cannot end the script element.
+        return page.replace("/*LANG*/", messages.language().replaceAll("[^A-Za-z0-9-]", "-"))
+                .replace("/*TEXT*/{}", new com.google.gson.Gson().toJson(texts)).getBytes(StandardCharsets.UTF_8);
+    }
+
     /** Does nothing unless the configuration turns the web page on. */
     void start() {
         var config = plugin.getConfig();
         if (!config.getBoolean("web.enabled", false)) return;
         try (InputStream html = getClass().getResourceAsStream("/web/map.html")) {
-            page = html.readAllBytes();
+            page = new String(html.readAllBytes(), StandardCharsets.UTF_8);
             // Slow or stuck clients are dropped instead of holding a worker.
             System.setProperty("sun.net.httpserver.maxReqTime", "15");
             System.setProperty("sun.net.httpserver.maxRspTime", "60");
@@ -292,7 +306,7 @@ final class WebMap implements Listener {
         sessions.put(token, session);
         draw(level, session, false);
         String base = plugin.getConfig().getString("web.public-url", "");
-        if (base.isBlank()) base = (https ? "https" : "http") + "://<伺服器位址>:" + server.getAddress().getPort();
+        if (base.isBlank()) base = (https ? "https" : "http") + "://" + t("msg.web.address") + ":" + server.getAddress().getPort();
         sender.sendMessage(t("msg.web.link", base.replaceAll("/+$", "") + "/#" + token, LIFETIME / 60_000));
     }
 
@@ -387,7 +401,7 @@ final class WebMap implements Listener {
             headers.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; font-src 'self'");
             String path = exchange.getRequestURI().getPath(), method = exchange.getRequestMethod();
             if (method.equals("GET") && path.equals("/")) {
-                send(exchange, 200, "text/html; charset=utf-8", page);
+                send(exchange, 200, "text/html; charset=utf-8", localised(page, messages));
                 return;
             }
             // The font holds nothing about the world, and a style sheet cannot send the key.

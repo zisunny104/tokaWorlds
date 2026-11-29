@@ -54,6 +54,7 @@ help:
 msg:
   web:
     link: "§a網頁地圖（${1} 分鐘內有效，請勿外流）：§b${0}"
+    address: "<伺服器位址>"
   regen:
     entered: "§a世界 ${0} 進入維護：期間新產生的區塊會自動列入重生清單，也可以手動標記。再輸入一次即退出。"
     preview: "§e世界 ${0} 將刪除 ${1} 個區塊（手動 ${2}、維護期間產生 ${3}），會先備份。確認請在 2 分鐘內輸入 /world regen confirm"
@@ -70,8 +71,9 @@ msg:
     applying: "§a開始刪除 ${0} 的 ${1} 個區塊，之後還剩 ${2} 個標記。"
     noBackups: "§7沒有區塊備份。"
     backup: "§e${0} §7${1}（/world restore ${0}）"
-    proposal: "§e#${0} §7${1}：§b${2} ${3} 個區塊§7（含領地 ${4}）X ${5}、Z ${6}"
+    proposal: "§e#${0} §7${1}：§b${2} ${3} 個區塊§7（含領地 ${4}）${5}"
     rejected: "§a已退回提案 ${0}。"
+    area: "X ${0}~${1}、Z ${2}~${3}"
     approved: "§a已同意：刪除 ${2} 的 ${0} 個區塊（含領地略過 ${1} 個），會先備份。/world regen cancel 可取消"
     waiting: "§e${0} 還有玩家，全部離開後自動開始。"
     dropped: "§e略過 ${0} 個同意後取消標記或新增領地的區塊。"
@@ -267,6 +269,7 @@ ui:
     next: "下一頁"
     close: "§c關閉"
     cancel: "§c取消"
+    listJoin: "、"
   menu:
     title: "世界管理"
     # ${0}=頁碼 ${1}=總頁數
@@ -520,3 +523,33 @@ palette:
     # ${0}=已檢查 ${1}=已改寫
     progress: "已檢查 ${0}，已改寫 ${1}"
     waiting: "等待伺服器無人"
+
+# web.<名>：網頁地圖上的文字；{0} 由網頁填入
+web:
+  title: "世界維護地圖"
+  loading: "載入中…"
+  tools: "編輯工具"
+  move: "移動"
+  add: "選取"
+  remove: "取消選取"
+  clear: "清除"
+  refresh: "更新"
+  zoomOut: "縮小"
+  zoomIn: "放大"
+  fold: "收合資訊"
+  unfold: "顯示資訊"
+  picked: "已選區塊"
+  cursor: "游標位置"
+  chunk: "區塊"
+  legend: "圖例"
+  legendPick: "本次選取"
+  legendClaim: "有領地"
+  legendMark: "已標記"
+  send: "送出審核"
+  expired: "連結已失效，請在遊戲內重新取得"
+  refused: "伺服器拒絕了這個要求"
+  drawing: "地圖繪製中 {0}%"
+  size: "{0} × {0} 區塊"
+  redrawing: "正在重新繪製目前的地圖範圍"
+  tooSoon: "剛更新過，請稍後再試"
+  sent: "已送出 {0} 個區塊。請在伺服器用 /world proposals 審核。"
