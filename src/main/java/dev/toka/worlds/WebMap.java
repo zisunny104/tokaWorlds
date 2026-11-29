@@ -116,10 +116,32 @@ final class WebMap {
             server.start();
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::drain, 20);
             plugin.getLogger().info(t("log.web.started", address.getPort()));
+            prepareFont();
         } catch (Exception failure) {
             plugin.getLogger().error(t("log.web.failed"), failure);
             stop();
         }
+    }
+
+    private Path fontFile() { return plugin.getDataFolder().toPath().resolve("web").resolve("font.woff2"); }
+
+    /** Gets the font once, off the server thread; a failure only means the page uses system fonts. */
+    private void prepareFont() {
+        var config = plugin.getConfig();
+        String url = config.getString("web.font.url", ""), sha256 = config.getString("web.font.sha256", "");
+        Path target = fontFile();
+        if (url.isBlank() || sha256.isBlank() || Files.exists(target)) return;
+        String entry = config.getString("web.font.entry", "zh_hant.otf.woff2");
+        Thread thread = new Thread(() -> {
+            try {
+                WebFont.fetch(url, sha256, entry, target);
+                plugin.getLogger().info(t("log.web.fontReady"));
+            } catch (Exception failure) {
+                plugin.getLogger().warning(t("log.web.fontFailed", failure.getMessage()));
+            }
+        }, "tokaWorlds-font");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     void stop() {
@@ -216,10 +238,16 @@ final class WebMap {
             headers.set("Referrer-Policy", "no-referrer");
             headers.set("X-Content-Type-Options", "nosniff");
             headers.set("X-Frame-Options", "DENY");
-            headers.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'");
+            headers.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; font-src 'self'");
             String path = exchange.getRequestURI().getPath(), method = exchange.getRequestMethod();
             if (method.equals("GET") && path.equals("/")) {
                 send(exchange, 200, "text/html; charset=utf-8", page);
+                return;
+            }
+            // The font holds nothing about the world, and a style sheet cannot send the key.
+            if (method.equals("GET") && path.equals("/font.woff2") && Files.exists(fontFile())) {
+                headers.set("Cache-Control", "public, max-age=604800");
+                send(exchange, 200, "font/woff2", Files.readAllBytes(fontFile()));
                 return;
             }
             String key = exchange.getRequestHeaders().getFirst("X-Key");

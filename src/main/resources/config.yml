@@ -117,5 +117,11 @@ web:
   # PKCS12 憑證檔路徑與密碼；留空則是未加密的 HTTP。
   keystore: ""
   keystore-password: ""
+  # 網頁字型（縫合像素字型，SIL OFL 授權）：啟用網頁後下載一次到 web/font.woff2，雜湊值相符才使用。
+  # url 留空則不下載；也可以自己放字型檔到該位置。
+  font:
+    url: "https://github.com/TakWolf/fusion-pixel-font/releases/download/2026.11.10/fusion-pixel-font-12px-proportional-otf.woff2-v2026.11.10.zip"
+    sha256: "4a0bab32ebb6ca0525f87024f3adbacf409a74b0fc8373d5345c93b1b7cbb075"
+    entry: "zh_hant.otf.woff2"
   # 畫地圖時每個 tick 處理幾個區塊。
   chunks-per-tick: 2

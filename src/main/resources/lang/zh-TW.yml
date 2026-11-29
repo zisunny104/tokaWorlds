@@ -334,6 +334,8 @@ ui:
 log:
   web:
     plain: "網頁地圖未設定憑證（web.keystore），以未加密的 HTTP 提供"
+    fontReady: "網頁字型已下載並通過驗證"
+    fontFailed: "網頁字型下載失敗，改用系統字型：${0}"
     started: "網頁地圖已在連接埠 ${0} 啟用"
     failed: "網頁地圖啟動失敗"
     proposalFailed: "網頁提案儲存失敗：${0}"
