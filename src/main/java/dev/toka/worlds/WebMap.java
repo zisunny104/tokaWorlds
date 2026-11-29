@@ -229,10 +229,21 @@ final class WebMap {
             }
             if (color == null || color.length == 0) color = new byte[3];
             int shade = z == 0 || y == north[x] ? 220 : y > north[x] ? 255 : 180;
+            if (y >= bottom && water(chunk.getBlockId(x, y, z))) {
+                // Water is shaded by depth, with the checker dither of the in-game map between the steps.
+                int depth = 1;
+                while (depth < 12 && y - depth >= bottom && water(chunk.getBlockId(x, y - depth, z))) depth++;
+                double step = depth * 0.1 + ((x + z) & 1) * 0.2;
+                shade = step < 0.5 ? 255 : step > 0.9 ? 180 : 220;
+            }
             north[x] = y;
             for (int c = 0; c < 3; c++) rgb[(z * 16 + x) * 3 + c] = (byte) ((color[c] & 0xff) * shade / 255);
         }
         return Base64.getEncoder().encodeToString(rgb);
+    }
+
+    private static boolean water(int id) {
+        return id == cn.nukkit.block.BlockID.WATER || id == cn.nukkit.block.BlockID.STILL_WATER;
     }
 
     /** RGB, or empty for a block that has no map colour. */
