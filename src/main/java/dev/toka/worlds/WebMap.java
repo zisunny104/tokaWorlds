@@ -68,7 +68,7 @@ final class WebMap {
     private final Messages messages;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final ConcurrentLinkedQueue<Proposal> inbox = new ConcurrentLinkedQueue<>();
-    private final Map<Integer, byte[]> colors = new java.util.HashMap<>();
+    private final Map<Long, byte[]> colors = new java.util.HashMap<>();
     private final SecureRandom random = new SecureRandom();
     private HttpServer server;
     private ExecutorService workers;
@@ -208,23 +208,38 @@ final class WebMap {
         }, 1);
     }
 
-    /** 16×16 RGB of the highest block of each column. */
+    /**
+     * 16×16 RGB seen from above, coloured like the in-game map: the highest block that has a map colour, lighter where the
+     * ground rises towards the south and darker where it falls (the first row of a chunk has no neighbour and stays level).
+     */
     private String pixels(Level level, BaseFullChunk chunk) {
         byte[] rgb = new byte[16 * 16 * 3];
         int bottom = level.getMinBlockY();
+        int[] north = new int[16];
         for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
             int y = chunk.getHighestBlockAt(x, z);
-            while (y > bottom && chunk.getBlockId(x, y, z) == 0) y--;
-            int id = chunk.getBlockId(x, y, z), meta = chunk.getBlockData(x, y, z);
-            byte[] color = colors.computeIfAbsent(id << 16 | meta & 0xffff, k -> color(id, meta));
-            System.arraycopy(color, 0, rgb, (z * 16 + x) * 3, 3);
+            byte[] color = null;
+            // Air, glass and other blocks without a map colour show what is under them.
+            for (; y >= bottom; y--) {
+                int id = chunk.getBlockId(x, y, z);
+                if (id == 0) continue;
+                int meta = chunk.getBlockData(x, y, z);
+                color = colors.computeIfAbsent((long) id << 32 | meta, k -> color(id, meta));
+                if (color.length > 0) break;
+            }
+            if (color == null || color.length == 0) color = new byte[3];
+            int shade = z == 0 || y == north[x] ? 220 : y > north[x] ? 255 : 180;
+            north[x] = y;
+            for (int c = 0; c < 3; c++) rgb[(z * 16 + x) * 3 + c] = (byte) ((color[c] & 0xff) * shade / 255);
         }
         return Base64.getEncoder().encodeToString(rgb);
     }
 
+    /** RGB, or empty for a block that has no map colour. */
     private static byte[] color(int id, int meta) {
         try {
             var color = Block.get(id, meta).getColor();
+            if (color.getAlpha() == 0) return new byte[0];
             return new byte[]{(byte) color.getRed(), (byte) color.getGreen(), (byte) color.getBlue()};
         } catch (RuntimeException unknown) {
             return new byte[]{90, 90, 90};
