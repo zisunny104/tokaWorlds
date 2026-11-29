@@ -9,7 +9,8 @@
 :root{color-scheme:dark;--ink:#fff;--shade:#3f3f3f;--panel:#000000b8;--panel-ink:#e8e8e8;--pick:#ff5555;--claim:#ffaa00;--mark:#55ffff}
 *{box-sizing:border-box;border-radius:0}
 body{margin:0;height:100dvh;overflow:hidden;font:bold 15px/1.5 toka-pixel,"Cascadia Mono",Consolas,"Noto Sans TC","Microsoft JhengHei",monospace;color:var(--ink);background:#17191c;-webkit-font-smoothing:none}
-main{background:#17191c}
+/* faint grid, lighter in the middle: depth without competing with the map */
+main{background:radial-gradient(ellipse at center,#0000 30%,#000000a0),linear-gradient(#ffffff0a 1px,#0000 0) 0 0/32px 32px,linear-gradient(90deg,#ffffff0a 1px,#0000 0) 0 0/32px 32px,#24282e}
 .float{position:fixed;z-index:1;background:#000000b8;border:2px solid #000;box-shadow:inset 2px 2px 0 #ffffff26,6px 6px 0 #00000055}
 header{top:12px;left:12px;display:flex;align-items:baseline;gap:12px;padding:6px 14px;text-shadow:2px 2px 0 var(--shade)}
 h1{font-size:20px;margin:0;color:#ffff55}
@@ -24,7 +25,7 @@ button:disabled{background:#2f2f2f;box-shadow:none;color:#8b8b8b;text-shadow:non
 /* room around the map, so every chunk can be scrolled out from under the floating panels */
 main{position:fixed;inset:0;overflow:auto;display:flex;padding:72px 300px 96px 32px}
 
-canvas{margin:auto;flex:none;image-rendering:pixelated;cursor:crosshair;touch-action:none;}
+canvas{margin:auto;flex:none;image-rendering:pixelated;cursor:crosshair;touch-action:none;box-shadow:0 4px 8px #0008,0 18px 48px #000a}
 aside{position:fixed;z-index:1;top:12px;right:12px;width:264px;max-height:calc(100dvh - 24px);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:2px solid #000;box-shadow:inset 2px 2px 0 #ffffff26,6px 6px 0 #00000055}
 aside.closed>:not(#fold){display:none}
 aside.closed{width:auto}
