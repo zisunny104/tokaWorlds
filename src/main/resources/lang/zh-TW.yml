@@ -22,7 +22,7 @@ cmd:
 help:
   # /world help [頁]：第 1 頁是最常用的，之後每頁以一行說明主題。標題由 msg.helpTitle 產生
   worlds:
-    - "§e/world maintain <世界> [off] §7- §b維護模式：不產生新區塊"
+    - "§e/world maintain [世界] [off] §7- §b維護模式：不產生新區塊"
     - "§e/world mark [半徑] [--force] §7- §b標記要重新生成的區塊；unmark 取消"
     - "§e/world marks §7- §b查看維護中的世界與標記"
     - "§e/world §b開啟管理視窗（主控台顯示說明）"
@@ -135,7 +135,7 @@ err:
   regen:
     core: "伺服器核心不支援停止生成，無法進入維護"
     radius: "半徑範圍是 0 到 ${0} 個區塊"
-    notMaintained: "請先用 /world maintain <世界> 讓這個世界進入維護"
+    notMaintained: "請先用 /world maintain 讓這個世界進入維護"
   block:
     # ${0}=區塊 X ${1}=區塊 Z
     noChunk: "區塊 (${0}, ${1}) 不存在，無法換方塊"
@@ -191,7 +191,7 @@ err:
   # 世界名稱是指令關鍵字。${0}=輸入的名稱 ${1}、${2}=建議的名稱
   reservedName: "「§a${0}§c」是保留字（/tpw 等指令的關鍵字），可改用 §a${1}§c 或 §a${2}"
   usage:
-    maintain: "用法：/world maintain <世界> [off]"
+    maintain: "用法：/world maintain [世界] [off]（主控台要指定世界）"
     block: "用法：/world block 世界 x y z 方塊編號[:資料]（例如 236:13 是綠色混凝土）"
     biome: "用法：/world biome [status｜pause｜resume｜restore 世界]"
     palette: "用法：/world palette [status｜pause｜resume]"

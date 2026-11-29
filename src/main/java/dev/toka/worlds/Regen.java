@@ -80,11 +80,14 @@ final class Regen implements Listener {
         event.getPlayer().sendActionBar(t("msg.regen.edge"));
     }
 
-    /** /world maintain <世界> [on|off] */
+    /** /world maintain [世界] [on|off]；沒有指定世界時用玩家所在的世界 */
     void maintain(CommandSender sender, String[] args) throws Exception {
-        if (args.length < 2) throw new IllegalArgumentException(t("err.usage.maintain"));
-        boolean on = args.length < 3 || !args[2].equalsIgnoreCase("off");
-        Level level = plugin.getServer().getLevelByName(args[1]);
+        String last = args.length > 1 ? args[args.length - 1] : "";
+        boolean toggle = last.equalsIgnoreCase("on") || last.equalsIgnoreCase("off");
+        boolean on = !last.equalsIgnoreCase("off");
+        int words = args.length - 1 - (toggle ? 1 : 0);
+        if (words > 1 || words == 0 && !(sender instanceof Player)) throw new IllegalArgumentException(t("err.usage.maintain"));
+        Level level = words == 1 ? plugin.getServer().getLevelByName(args[1]) : ((Player) sender).getLevel();
         if (level == null) throw new IllegalArgumentException(t("err.biome.notLoaded", args[1]));
         if (!freeze(level, on)) throw new IllegalStateException(t("err.regen.core"));
         JsonArray next = new JsonArray();
