@@ -8,23 +8,27 @@
 /* Game-menu look: square corners, two-tone bevels and hard text shadows. Everything is drawn with CSS, nothing is loaded. */
 :root{color-scheme:dark;--ink:#fff;--shade:#3f3f3f;--panel:#c6c6c6;--panel-ink:#303030;--pick:#ff5555;--claim:#ffaa00;--mark:#55ffff}
 *{box-sizing:border-box;border-radius:0}
-body{margin:0;height:100dvh;display:grid;grid-template:auto 1fr/1fr 288px;font:bold 15px/1.5 "Cascadia Mono",Consolas,"Noto Sans TC","Microsoft JhengHei",monospace;color:var(--ink);background:#2b2018;-webkit-font-smoothing:none}
+body{margin:0;height:100dvh;overflow:hidden;font:bold 15px/1.5 "Cascadia Mono",Consolas,"Noto Sans TC","Microsoft JhengHei",monospace;color:var(--ink);background:#2b2018;-webkit-font-smoothing:none}
 /* dirt */
 body,main{background-color:#3a2a1d;background-image:conic-gradient(#0000 25%,#00000030 0 50%,#0000 0 75%,#ffffff0d 0),conic-gradient(#00000026 25%,#0000 0 50%,#00000040 0 75%,#0000 0);background-size:32px 32px,16px 16px}
-header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:8px 16px;background:#0000008c;border-bottom:4px solid #000;text-shadow:2px 2px 0 var(--shade)}
+.float{position:fixed;z-index:1;background:#000000b8;border:2px solid #000;box-shadow:inset 2px 2px 0 #ffffff26,6px 6px 0 #00000055}
+header{top:12px;left:12px;display:flex;align-items:baseline;gap:12px;padding:6px 14px;text-shadow:2px 2px 0 var(--shade)}
 h1{font-size:20px;margin:0;color:#ffff55}
 #status{color:#aaa}
-.tools{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.tools{left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:6px;padding:8px;white-space:nowrap}
 button{font:inherit;color:#fff;text-shadow:2px 2px 0 var(--shade);background:#737373;border:2px solid #000;box-shadow:inset 2px 2px 0 #a8a8a8,inset -2px -4px 0 #4a4a4a;padding:6px 14px 8px;cursor:pointer;min-width:40px}
 button:hover:not(:disabled){background:#6f7fbd;box-shadow:inset 2px 2px 0 #b6c0ee,inset -2px -4px 0 #48548a;color:#ffffa0}
 button:active:not(:disabled){box-shadow:inset 2px 3px 0 #333}
 button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 button[aria-pressed=true],button.primary{background:#4c8a34;box-shadow:inset 2px 2px 0 #7fc25f,inset -2px -4px 0 #2f5a1f}
 button:disabled{background:#2f2f2f;box-shadow:none;color:#8b8b8b;text-shadow:none;cursor:default}
-main{position:relative;overflow:auto;min-width:0;min-height:0;display:flex;padding:16px}
+/* room around the map, so every chunk can be scrolled out from under the floating panels */
+main{position:fixed;inset:0;overflow:auto;display:flex;padding:72px 300px 96px 32px}
 /* the map sits in a framed item-map */
-canvas{margin:auto;image-rendering:pixelated;cursor:crosshair;touch-action:none;border:8px solid #d9c9a0;outline:4px solid #5c4321;box-shadow:0 0 0 4px #5c4321,8px 8px 0 4px #00000066}
-aside{margin:12px 12px 12px 0;padding:14px;display:flex;flex-direction:column;gap:12px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:3px solid #000;box-shadow:inset 3px 3px 0 #fff,inset -3px -3px 0 #555}
+canvas{margin:auto;flex:none;image-rendering:pixelated;cursor:crosshair;touch-action:none;border:8px solid #d9c9a0;outline:4px solid #5c4321;box-shadow:0 0 0 4px #5c4321,8px 8px 0 4px #00000066}
+aside{position:fixed;z-index:1;top:12px;right:12px;width:264px;max-height:calc(100dvh - 24px);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:3px solid #000;box-shadow:inset 3px 3px 0 #fff,inset -3px -3px 0 #555,6px 6px 0 #00000055}
+aside.closed>:not(#fold){display:none}
+aside.closed{width:auto}
 section{background:#8b8b8b;color:#fff;text-shadow:2px 2px 0 var(--shade);padding:8px 10px;border:2px solid;border-color:#373737 #fff #fff #373737}
 section h2{font-size:13px;margin:0 0 4px;color:#ffff55}
 .big{font-size:34px;line-height:1.2}
@@ -37,25 +41,33 @@ i{width:16px;height:16px;border:3px solid}
 #send{padding:10px}
 #message{margin:0;min-height:3em;font-size:13px}
 @media (max-width:720px){
-  body{grid-template:auto 1fr auto/1fr}
-  aside{margin:0;max-height:40dvh}
+  main{padding:64px 16px 240px}
+  aside{top:auto;bottom:84px;left:12px;right:12px;width:auto;max-height:32dvh}
+  aside.closed{left:auto}
   section.extra{display:none}
+  /* keep sending reachable without scrolling the panel */
+  #fold{order:-2}
+  #send{order:-1}
+  .tools{max-width:calc(100% - 24px)}
+  .tools button{padding:6px 10px 8px}
 }
 </style>
 </head>
 <body>
-<header>
+<header class="float">
   <h1 id="title">世界維護地圖</h1>
   <span id="status">載入中…</span>
-  <div class="tools">
-    <button id="add" aria-pressed="true">選取</button>
-    <button id="remove" aria-pressed="false">取消選取</button>
-    <button id="out" aria-label="縮小">－</button>
-    <button id="in" aria-label="放大">＋</button>
-  </div>
 </header>
+<nav class="float tools" aria-label="編輯工具">
+  <button id="add" aria-pressed="true">選取</button>
+  <button id="remove" aria-pressed="false">取消選取</button>
+  <button id="clear" disabled>清除</button>
+  <button id="out" aria-label="縮小">－</button>
+  <button id="in" aria-label="放大">＋</button>
+</nav>
 <main><canvas width="0" height="0"></canvas></main>
 <aside>
+  <button id="fold" aria-expanded="true">收合資訊</button>
   <section>
     <h2>已選區塊</h2>
     <div class="big" id="count">0</div>
@@ -73,7 +85,6 @@ i{width:16px;height:16px;border:3px solid}
     </ul>
   </section>
   <button class="primary" id="send" disabled>送出審核</button>
-  <button id="clear" disabled>清除選取</button>
   <p id="message">拖曳框選整個區塊。送出後要在伺服器同意才會生效。</p>
 </aside>
 <script>
@@ -102,7 +113,7 @@ async function load() {
     }
     $('status').textContent = `${data.size} × ${data.size} 區塊`;
     paint();
-    const room = Math.min(document.querySelector('main').clientWidth, document.querySelector('main').clientHeight) - 32;
+    const room = Math.min(innerWidth, innerHeight) - 180;
     scale = Math.max(1, Math.min(6, Math.floor(room / (data.size * 16))));
     draw();
   } catch (error) { $('status').textContent = error.message; }
@@ -202,6 +213,11 @@ function mode(value) {
   $('add').setAttribute('aria-pressed', value);
   $('remove').setAttribute('aria-pressed', !value);
 }
+$('fold').onclick = () => {
+  const closed = document.querySelector('aside').classList.toggle('closed');
+  $('fold').textContent = closed ? '顯示資訊' : '收合資訊';
+  $('fold').setAttribute('aria-expanded', !closed);
+};
 $('add').onclick = () => mode(true);
 $('remove').onclick = () => mode(false);
 $('clear').onclick = () => { picked.clear(); draw(); };
