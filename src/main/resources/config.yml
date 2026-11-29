@@ -72,7 +72,7 @@ palette-repair:
   # 預設關閉：掃描會直接讀寫區塊，正式使用前必須先在單一區塊或世界副本上驗證方塊實體（告示牌、箱子等）都有保留。
   enabled: false
   # 要掃描的世界（資料夾名稱），依序進行，一次只做一個，尚未載入的世界會略過。
-  worlds: [chuklok, resource, nether, the_end, sunhoi, KASTW-RedTown]
+  worlds: []
   # 伺服器無人超過幾秒才開始。
   idle-seconds: 10
   # 每秒最多處理的區塊數；實際數量會依每步耗時自動調節。
@@ -105,6 +105,7 @@ web:
   bind: 0.0.0.0
   port: 8805
   # 給管理員看的網址開頭，例如 https://map.example.com:8805
+  # 留空則用伺服器 IP 加上面的連接埠；在 NAT 或反向代理後面時請自行填寫。
   public-url: ""
   # PKCS12 憑證檔路徑與密碼；留空則是未加密的 HTTP。
   keystore: ""

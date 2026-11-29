@@ -44,6 +44,16 @@ public class LangFileTest {
     }
 
     @Test
+    public void linkPrefersAPublicAddress() throws Exception {
+        var loop = java.net.InetAddress.getByName("127.0.0.1");
+        var lan = java.net.InetAddress.getByName("192.168.1.2");
+        var wan = java.net.InetAddress.getByName("203.0.113.7");
+        assertEquals("203.0.113.7", WebMap.best(List.of(loop, lan, wan)));
+        assertEquals("192.168.1.2", WebMap.best(List.of(loop, lan)));
+        assertEquals(null, WebMap.best(List.of(loop)));
+    }
+
+    @Test
     public void webPageHasEveryText() throws IOException {
         TreeSet<String> keys = fileKeys();
         for (String name : WebMap.PAGE_TEXTS) assertTrue(name, keys.contains("web." + name));

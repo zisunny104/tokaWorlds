@@ -20,7 +20,11 @@ import com.sun.net.httpserver.HttpsServer;
 import dev.toka.i18n.Messages;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +32,7 @@ import java.security.KeyStore;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -306,8 +311,34 @@ final class WebMap implements Listener {
         sessions.put(token, session);
         draw(level, session, false);
         String base = plugin.getConfig().getString("web.public-url", "");
-        if (base.isBlank()) base = (https ? "https" : "http") + "://" + t("msg.web.address") + ":" + server.getAddress().getPort();
+        if (base.isBlank()) base = (https ? "https" : "http") + "://" + host() + ":" + server.getAddress().getPort();
         sender.sendMessage(t("msg.web.link", base.replaceAll("/+$", "") + "/#" + token, LIFETIME / 60_000));
+    }
+
+    /** web.bind or server-ip when one is set, otherwise an address of this machine; nothing outside is asked. */
+    private String host() {
+        for (String set : new String[]{plugin.getConfig().getString("web.bind", ""), plugin.getServer().getIp()})
+            if (set != null && !set.isBlank() && !set.equals("0.0.0.0") && !set.equals("::")) return set;
+        List<InetAddress> found = new ArrayList<>();
+        try {
+            for (NetworkInterface card : Collections.list(NetworkInterface.getNetworkInterfaces()))
+                if (card.isUp() && !card.isLoopback() && !card.isVirtual()) found.addAll(Collections.list(card.getInetAddresses()));
+        } catch (SocketException unreadable) {
+            // the placeholder below is used
+        }
+        String best = best(found);
+        return best != null ? best : t("msg.web.address");
+    }
+
+    /** A public IPv4 address before a private one; null when there is neither. */
+    static String best(List<InetAddress> addresses) {
+        String local = null;
+        for (InetAddress address : addresses) {
+            if (!(address instanceof Inet4Address) || address.isLoopbackAddress() || address.isLinkLocalAddress()) continue;
+            if (!address.isSiteLocalAddress()) return address.getHostAddress();
+            if (local == null) local = address.getHostAddress();
+        }
+        return local;
     }
 
     /** Cached tiles are taken at once (many per tick); only the missing or refreshed ones are drawn, a few per tick. */
