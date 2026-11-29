@@ -74,6 +74,16 @@ function draw() {
   canvas.width = canvas.height = data.size * 16 * scale;
   g.imageSmoothingEnabled = false;
   g.drawImage(base, 0, 0, canvas.width, canvas.height);
+  // Chunk borders, so it is clear that a selection always takes whole chunks.
+  g.strokeStyle = 'rgba(255,255,255,.25)';
+  g.lineWidth = 1;
+  g.beginPath();
+  for (let i = 0; i <= data.size; i++) {
+    const p = i * 16 * scale;
+    g.moveTo(p, 0); g.lineTo(p, canvas.height);
+    g.moveTo(0, p); g.lineTo(canvas.width, p);
+  }
+  g.stroke();
   g.fillStyle = 'rgba(255,210,0,.35)';
   data.claims.forEach(n => g.fillRect(...box(n)));
   g.lineWidth = 2;
