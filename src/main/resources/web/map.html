@@ -50,7 +50,7 @@ i{width:16px;height:16px;border:3px solid}
   #fold{order:-2}
   #send{order:-1}
   .tools{max-width:calc(100% - 24px)}
-  .tools button{padding:6px 10px 8px}
+  .tools button{padding:6px 7px 8px;min-width:34px}
 }
 </style>
 </head>
@@ -60,6 +60,7 @@ i{width:16px;height:16px;border:3px solid}
   <span id="status">載入中…</span>
 </header>
 <nav class="float tools" aria-label="編輯工具">
+  <button id="move" aria-pressed="false">移動</button>
   <button id="add" aria-pressed="true">選取</button>
   <button id="remove" aria-pressed="false">取消選取</button>
   <button id="clear" disabled>清除</button>
@@ -93,7 +94,8 @@ const key = location.hash.slice(1);
 const canvas = document.querySelector('canvas'), g = canvas.getContext('2d');
 const $ = id => document.getElementById(id);
 const color = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-let data, base, scale = 2, from, to, adding = true;
+let data, base, scale = 2, from, to, adding = true, moving = false, pan, pinch;
+const view = document.querySelector('main'), touches = new Map();
 const picked = new Set();
 
 function api(path, options = {}) {
@@ -115,7 +117,7 @@ async function load() {
     $('status').textContent = `${data.size} × ${data.size} 區塊`;
     paint();
     const room = Math.min(innerWidth, innerHeight) - 180;
-    scale = Math.max(1, Math.min(6, Math.floor(room / (data.size * 16))));
+    scale = Math.max(.5, Math.min(6, Math.floor(room / (data.size * 16) * 2) / 2));
     draw();
   } catch (error) { $('status').textContent = error.message; }
 }
@@ -187,43 +189,89 @@ function at(event) {
   return [data.minX + Math.floor((event.clientX - r.left) / side), data.minZ + Math.floor((event.clientY - r.top) / side)];
 }
 
+const LEVELS = [.5, 1, 1.5, 2, 3, 4, 6, 8];
+
+/** Changes the zoom keeping the map point under (x, y) of the window where it is. */
+function zoom(next, x = innerWidth / 2, y = innerHeight / 2) {
+  if (!data) return;
+  next = Math.max(LEVELS[0], Math.min(LEVELS[LEVELS.length - 1], next));
+  if (next === scale) return;
+  const before = canvas.getBoundingClientRect(), fx = (x - before.left) / before.width, fy = (y - before.top) / before.height;
+  scale = next;
+  draw();
+  const after = canvas.getBoundingClientRect();
+  view.scrollBy(after.left + fx * after.width - x, after.top + fy * after.height - y);
+}
+const step = (direction, x, y) => zoom(direction > 0 ? LEVELS.find(l => l > scale) ?? scale : [...LEVELS].reverse().find(l => l < scale) ?? scale, x, y);
+
+view.addEventListener('wheel', e => { e.preventDefault(); step(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY); }, {passive: false});
+
+/** Distance and middle of the two fingers. */
+function fingers() {
+  const [a, b] = [...touches.values()];
+  return {gap: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2};
+}
+
 canvas.onpointerdown = e => {
   if (!data) return;
-  from = to = at(e);
   canvas.setPointerCapture(e.pointerId);
-  draw();
+  touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (touches.size === 2) {
+    // A second finger turns the gesture into zooming; the half-made selection is dropped.
+    from = pan = null;
+    pinch = {...fingers(), scale};
+    draw();
+  } else if (touches.size === 1) {
+    if (moving || e.button === 1) { e.preventDefault(); pan = {x: e.clientX, y: e.clientY}; }
+    else if (e.button === 0) { from = to = at(e); draw(); }
+  }
 };
 canvas.onpointermove = e => {
   if (!data) return;
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  if (pinch && touches.size === 2) {
+    const now = fingers();
+    view.scrollBy(pinch.x - now.x, pinch.y - now.y);
+    zoom(pinch.scale * now.gap / pinch.gap, now.x, now.y);
+    pinch.x = now.x;
+    pinch.y = now.y;
+    return;
+  }
+  if (pan) {
+    view.scrollBy(pan.x - e.clientX, pan.y - e.clientY);
+    pan = {x: e.clientX, y: e.clientY};
+    return;
+  }
   const [x, z] = at(e);
   $('chunk').textContent = `${x}, ${z}`;
   $('x').textContent = `${x * 16} ～ ${x * 16 + 15}`;
   $('z').textContent = `${z * 16} ～ ${z * 16 + 15}`;
   if (from && (to[0] !== x || to[1] !== z)) { to = [x, z]; draw(); }
 };
-canvas.onpointerup = () => {
+function release(e, keep) {
+  touches.delete(e.pointerId);
+  if (touches.size < 2) pinch = null;
+  pan = null;
   if (!from) return;
-  dragged().forEach(n => adding ? picked.add(n) : picked.delete(n));
+  if (keep) dragged().forEach(n => adding ? picked.add(n) : picked.delete(n));
   from = null;
   draw();
-};
-canvas.onpointercancel = () => { from = null; draw(); };
+}
+canvas.onpointerup = e => release(e, true);
+canvas.onpointercancel = e => release(e, false);
 
 function mode(value) {
-  adding = value;
-  $('add').setAttribute('aria-pressed', value);
-  $('remove').setAttribute('aria-pressed', !value);
+  moving = value === 'move';
+  if (!moving) adding = value === 'add';
+  for (const id of ['move', 'add', 'remove']) $(id).setAttribute('aria-pressed', id === value);
+  canvas.style.cursor = moving ? 'grab' : 'crosshair';
 }
-$('fold').onclick = () => {
-  const closed = document.querySelector('aside').classList.toggle('closed');
-  $('fold').textContent = closed ? '顯示資訊' : '收合資訊';
-  $('fold').setAttribute('aria-expanded', !closed);
-};
-$('add').onclick = () => mode(true);
-$('remove').onclick = () => mode(false);
+$('move').onclick = () => mode('move');
+$('add').onclick = () => mode('add');
+$('remove').onclick = () => mode('remove');
 $('clear').onclick = () => { picked.clear(); draw(); };
-$('in').onclick = () => { scale = Math.min(8, scale + 1); draw(); };
-$('out').onclick = () => { scale = Math.max(1, scale - 1); draw(); };
+$('in').onclick = () => step(1);
+$('out').onclick = () => step(-1);
 $('send').onclick = async () => {
   $('send').disabled = true;
   try {
