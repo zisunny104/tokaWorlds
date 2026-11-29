@@ -42,11 +42,11 @@
 3. 玩家都離開該世界後，`/world regen <世界>` 預覽、`/world regen confirm [秒數]` 執行；`status`、`pause`、`resume`、`cancel` 控制進行中的工作。
 4. 刪除前會備份到 `plugins/tokaWorlds/regen/`，用 `/world restore <備份編號>` 還原；沒還原的區塊在退出維護後、有人經過時重新產生。
 
-一次處理的數量上限是 `regen.max-chunks`（預設 1，手動標記的優先）。
+一次最多 `regen.max-chunks` 個（預設 64）。
 
 ### 網頁地圖
 
-`web.enabled` 開啟後，`/world web [世界] [半徑]` 取得 30 分鐘有效的連結。網頁只能框選送出提案，由伺服器用 `/world proposals` 查看、`approve`／`reject` 決定。對外開放建議設定 `web.keystore` 使用 HTTPS。像素字型為[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL）。
+`web.enabled` 開啟後，`/world web [世界] [半徑]` 取得 30 分鐘有效的連結。網頁只能框選送出提案，伺服器用 `/world proposals` 查看。`/world approve <編號>` 同意後直接備份並刪除整批，不需進入維護；世界裡有玩家時，等全部離開才開始（`/world regen cancel` 取消，重啟後不會自動接續）。含領地的區塊略過，加 `--force` 才連領地刪除。`reject <編號>` 退回。對外開放建議設定 `web.keystore` 使用 HTTPS。像素字型為[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL）。
 
 ## 設定 config.yml
 

@@ -89,9 +89,10 @@ palette-repair:
   # 每步（每秒一次）最多查幾個位置，避免單步太久。
   lookups-per-step: 400
 
-# 區塊重生：一次最多刪除幾個區塊。先用單一區塊確認重生與還原正常，再調高。
+# 區塊重生。
 regen:
-  max-chunks: 1
+  # 一次最多刪除幾個區塊；超過的網頁提案不會執行。
+  max-chunks: 64
   # 排程執行時每個 tick 處理幾個區塊。
   chunks-per-tick: 1
 
