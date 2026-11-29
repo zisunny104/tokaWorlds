@@ -37,6 +37,20 @@ final class Regen implements Listener {
         this.state = store.load(KEY).orElseGet(JsonObject::new);
         if (!state.has("maintenance")) state.add("maintenance", new JsonArray());
         if (!state.has("marks")) state.add("marks", new JsonObject());
+        prune();
+    }
+
+    /** At start and after each job; a restore that is reading a backup is left to finish first. */
+    private void prune() {
+        if (restoring != null) return;
+        try {
+            var deleted = Backups.prune(plugin.getDataFolder().toPath().resolve("regen"),
+                    plugin.getConfig().getInt("regen.backup-days", 30),
+                    plugin.getConfig().getLong("regen.backup-max-mb", 1024) << 20, java.time.LocalDateTime.now());
+            if (!deleted.isEmpty()) plugin.getLogger().info(t("log.regen.pruned", deleted.size(), String.join(", ", deleted)));
+        } catch (java.io.IOException failure) {
+            plugin.getLogger().warning(t("log.regen.pruneFailed", failure.getMessage()));
+        }
     }
 
     private String t(String key, Object... args) { return messages.text(key, args); }
@@ -325,7 +339,7 @@ final class Regen implements Listener {
             if (total < before) sender.sendMessage(t("msg.regen.dropped", before - total));
             if (left.isEmpty()) return;
             records = ChunkRecords.open(target);
-            id = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+            id = java.time.LocalDateTime.now().format(Backups.ID);
             var folder = plugin.getDataFolder().toPath().resolve("regen").resolve(id);
             java.nio.file.Files.createDirectories(folder);
             if (!plan.claimIds().isEmpty()) {
@@ -399,6 +413,7 @@ final class Regen implements Listener {
             }
             plugin.getLogger().info(t("log.regen.done", sender.getName(), plan.world(), done, id));
             sender.sendMessage(t(message, done, id));
+            prune();
         }
     }
 

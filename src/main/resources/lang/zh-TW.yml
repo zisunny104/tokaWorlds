@@ -387,6 +387,8 @@ log:
     drawFailed: "地圖區塊 ${0} 繪製失敗：${1}"
   regen:
     badBackup: "讀不到區塊備份 ${0}"
+    pruned: "已清理 ${0} 份過期的區塊備份：${1}"
+    pruneFailed: "清理區塊備份失敗：${0}"
     failed: "區塊重生失敗"
     proposal: "${0} 從網頁提出世界 ${1} 的 ${2} 個區塊（編號 ${3}）"
     saveFailed: "重生清單儲存失敗"

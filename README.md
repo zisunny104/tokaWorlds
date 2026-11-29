@@ -42,7 +42,7 @@
 3. 玩家都離開該世界後，`/world regen <世界>` 預覽、`/world regen confirm [秒數]` 執行；`status`、`pause`、`resume`、`cancel` 控制進行中的工作。
 4. 刪除前會備份到 `plugins/tokaWorlds/regen/`，用 `/world restore` 列出備份、`/world restore <備份編號>` 還原；沒還原的區塊在退出維護後、有人經過時重新產生。
 
-一次最多 `regen.max-chunks` 個（預設 64）。
+一次最多 `regen.max-chunks` 個（預設 64）。備份超過 `regen.backup-days`（30 天）或總量超過 `regen.backup-max-mb`（1024）時自動從最舊的刪除，最新一份保留。
 
 ### 網頁地圖
 
