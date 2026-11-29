@@ -19,8 +19,8 @@ reserved-names:
   - del
   - edit
 
-# 世界更名時是否預設連動其他插件的世界資料（tokaPortal 2.0.0 以上的住家）。
-# 可填 true（連動，預設）或 false（只改地圖資料夾）。
+# 世界更名時是否預設連動其他插件的世界資料（tokaPortal 住家與 tokaLand 領地）。
+# false 只改地圖資料夾。
 # 單次更名也可以用 /world rename A B --link 或 --no-link 個別指定。
 link-on-rename: true
 
@@ -35,15 +35,10 @@ storage:
 # 這張世界不能同時被排入卸載或更名。
 evacuation-world: ""
 
-# 舊核心留下、現在的核心已不認得的物品編號（後台日誌會出現 Unknown legacy2Runtime mapping）。
-# 玩家上線時，背包裡這些編號的物品會換成 to 指定的物品。
-# 格式：編號（數字）底下填兩個欄位：
-#   to       要換成的物品識別碼，例如 minecraft:cobblestone_slab（省略 minecraft: 也可以）；
-#            留空或寫 remove 代表直接移除該物品。
-#   per-item 每 1 個舊物品換成幾個新物品（整數，最小 1，預設 1）；
-#            超過一組堆疊上限時，多出的會放進背包，背包滿了就掉在地上。
-# 每次轉換都會記在 plugins/tokaWorlds/legacy-items.log，可以依紀錄手動還原。
-# 不需要轉換時可整段留空（legacy-items: {}）。
+# 舊核心留下、現在已認不得的物品編號，玩家上線時換成 to 指定的物品。
+#   to       新物品識別碼；留空或 remove 代表移除。
+#   per-item 每 1 個舊物品換幾個（預設 1）；放不下的掉在地上。
+# 轉換紀錄寫在 plugins/tokaWorlds/legacy-items.log。不需要時設 legacy-items: {}。
 legacy-items:
   "903":                      # 原本是 petrified_oak_double_slab（石化橡木雙層半磚）
     to: "minecraft:petrified_oak_slab"
@@ -52,15 +47,11 @@ legacy-items:
     to: "minecraft:cobblestone_slab"
     per-item: 2
 
-# 世界掛載、卸載、更名完成時，後台會記錄耗時（毫秒）。超過這個數字的操作改用黃色警告色顯示，可用來判斷是否會卡住伺服器。
-# 填整數，預設 200。
+# 世界操作超過這個毫秒數時，後台耗時改用警告色。
 slow-operation-ms: 200
 
-# 生物群系自動修復：轉換自舊版地圖的世界，生物群系常全是海洋。伺服器完全沒有玩家一段時間後，
-# 會依地表方塊（水、沙、雪、其他）逐區塊推測並寫回，有人上線立刻暫停，進度記錄在儲存庫，重啟後接續。
-# 只處理整個區塊都是同一個「海洋或未設定」的區塊，已有多種生物群系的區塊不會動。
+# 生物群系自動修復：伺服器無人時，依地表方塊修正整塊都是「海洋或未設定」的區塊。
 biome-repair:
-  # 是否啟用自動修復。
   enabled: false
   # 要修復的世界（資料夾名稱），需已載入。
   worlds: []
@@ -76,12 +67,9 @@ biome-repair:
   biome-snow: 12
   biome-other: 1
 
-# 調色盤全面掃描：核心（需含「讀取區塊時整理調色盤」的版本）讀取區塊時會整理膨脹的調色盤並標記為已改變，
-# 這項功能在伺服器完全沒有玩家一段時間後，逐區塊載入設定的世界並把有改變的區塊存回資料庫。有人上線立刻暫停，進度記錄在儲存庫，重啟後接續。
-# 舊核心不會標記改變，掃描完會顯示改寫 0 個區塊，不會造成損害。
-# 只記錄被改寫的區塊座標（plugins/tokaWorlds/palette-repair/<世界>/rewritten.log），不備份區塊資料；整個世界資料夾的備份請自行決定。
+# 調色盤全面掃描：把核心讀取時整理過的區塊存回。只記錄座標，不備份區塊內容。
 palette-repair:
-  # 是否啟用。預設關閉：掃描會直接讀寫區塊，正式使用前必須先在單一區塊或世界副本上驗證方塊實體（告示牌、箱子等）都有保留。
+  # 預設關閉：掃描會直接讀寫區塊，正式使用前必須先在單一區塊或世界副本上驗證方塊實體（告示牌、箱子等）都有保留。
   enabled: false
   # 要掃描的世界（資料夾名稱），依序進行，一次只做一個，尚未載入的世界會略過。
   worlds: [chuklok, resource, nether, the_end, sunhoi, KASTW-RedTown]

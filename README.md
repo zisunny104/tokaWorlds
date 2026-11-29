@@ -10,13 +10,7 @@
 - **玩家安全**：停用或更名前，先把玩家移到安全世界。更名完成後嘗試送回原座標；停用成功後玩家留在安全世界。目標世界已存在時不會被覆蓋。
 - **舊物品轉換**：玩家上線時，把舊核心留下、現在已無法辨識的物品換成指定的新物品，並留下紀錄。
 
-## 玩家指令
-
-| 指令 | 用法 | 說明 |
-| --- | --- | --- |
-| `/world return` | `/world return` | 世界維護後若尚未回到原位置，手動回去 |
-
-## 管理指令
+## 指令
 
 輸入 `/world` 開啟管理視窗；主控台可使用下列指令。`/world help` 查看完整說明。
 
@@ -44,15 +38,15 @@
 限 LevelDB 世界。
 
 1. `/world maintain [世界]`：進入維護，期間新產生的區塊自動列入重生清單；再輸入一次退出。
-2. `/world mark [半徑] [--force]`：標記腳下周圍的區塊；`unmark` 取消、`marks` 查看。與領地重疊時需 `--force`，套用時整塊領地（含下級）刪除。
-3. 所有玩家離開該世界後，`/world regen <世界>` 預覽、`/world regen confirm` 執行。刪除前會備份到 `plugins/tokaWorlds/regen/`。
-4. `/world restore <備份編號>` 還原；退出維護後，沒還原的區塊在有人經過時重新產生。
+2. `/world mark [半徑] [--force]`：標記腳下周圍的區塊，`unmark` 取消、`marks` 查看。與領地重疊時需 `--force`，套用時整塊領地（含下級）刪除；自動列入的區塊有領地則略過。
+3. 玩家都離開該世界後，`/world regen <世界>` 預覽、`/world regen confirm [秒數]` 執行；`status`、`pause`、`resume`、`cancel` 控制進行中的工作。
+4. 刪除前會備份到 `plugins/tokaWorlds/regen/`，用 `/world restore <備份編號>` 還原；沒還原的區塊在退出維護後、有人經過時重新產生。
 
-`confirm 秒數` 可延後執行；`status`、`pause`、`resume`、`cancel` 控制進行中的工作，執行期間禁止進入該世界。
+一次處理的數量上限是 `regen.max-chunks`（預設 1，手動標記的優先）。
 
-網頁地圖（`web.enabled`，預設關閉）：`/world web [世界] [半徑]` 取得 30 分鐘有效的連結，在俯視圖上框選後送出；伺服器用 `/world proposals` 查看、`approve`／`reject` 決定。網頁無法刪除任何東西。畫好的地圖快取在 `map-cache/`；沒有玩家在線時自動補完已載入世界出生點周圍（`web.cache`），網頁上的「更新」重畫目前範圍。像素字型（[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)，SIL OFL）啟用網頁後下載一次並以 SHA-256 驗證。對外開放時建議設定 `web.keystore` 使用 HTTPS。
+### 網頁地圖
 
-目前有領地的自動記錄區塊會略過。一次處理的上限由 `regen.max-chunks` 控制，預設 1，手動標記的優先。
+`web.enabled` 開啟後，`/world web [世界] [半徑]` 取得 30 分鐘有效的連結。網頁只能框選送出提案，由伺服器用 `/world proposals` 查看、`approve`／`reject` 決定。對外開放建議設定 `web.keystore` 使用 HTTPS。像素字型為[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL）。
 
 ## 設定 config.yml
 
@@ -72,11 +66,11 @@
 
 ## 生物群系自動修復
 
-轉換自舊版地圖的世界，生物群系常全是海洋。在 config 的 `biome-repair.worlds` 列出世界後，伺服器完全沒有玩家一段時間，就會依地表方塊（水、沙、雪、其他）逐區塊推測並寫回；有人上線立刻暫停，進度記錄在儲存庫，重啟後接續。只處理整個區塊都是同一個「海洋或未設定」的區塊。修復前的舊資料備份在 `plugins/tokaWorlds/biome-repair/<世界>/`，超過 `backup-days` 天自動刪除。`/world biome status｜pause｜resume｜restore <世界>` 查看與控制。
+轉換自舊版地圖的世界，生物群系常全是海洋。在 `biome-repair.worlds` 列出世界後，伺服器無人時依地表方塊逐區塊推測並寫回，原資料備份在 `plugins/tokaWorlds/biome-repair/<世界>/`。用 `/world biome status｜pause｜resume｜restore <世界>` 查看與控制。
 
 ## 調色盤全面掃描
 
-核心讀取區塊時會整理膨脹的調色盤並標記該區塊已改變，但區塊要被存回才會寫進資料庫。在 config 的 `palette-repair.worlds` 列出世界後，伺服器完全沒有玩家 10 秒（`idle-seconds`），就會依列出的順序一個世界接一個世界逐區塊載入、把有改變的區塊存回；有人上線或 TPS 低於 `min-tps`（18）立刻暫停，每秒處理數（預設 32）會依單步耗時自動調節，進度記錄在儲存庫，重啟後接續，每個世界完成後在後台回報改寫數與資料夾大小變化（leveldb 壓縮後才會變小）。**需要含「讀取時整理調色盤」的核心才有效**；舊核心不會標記改變，只會顯示改寫 0 個。被改寫的區塊座標記在 `plugins/tokaWorlds/palette-repair/<世界>/rewritten.log`，不備份區塊內容，整個世界資料夾的備份請自行決定。`/world palette status｜pause｜resume` 查看與控制。
+在 `palette-repair.worlds` 列出世界後，逐區塊載入並把核心整理過調色盤的區塊存回。需要「讀取時整理調色盤」的核心，否則改寫數為 0。**不備份區塊內容**，要備份請先複製整個世界資料夾。用 `/world palette status｜pause｜resume` 查看與控制。
 
 ## 疑難排解
 
