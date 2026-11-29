@@ -46,7 +46,11 @@
 
 ### 網頁地圖
 
-`web.enabled` 開啟後，`/world web [世界] [半徑]` 取得 30 分鐘有效的連結（`web.public-url` 留空時用伺服器 IP 加 `web.port`，預設 8805，防火牆要開放）。網頁只能框選送出提案，伺服器用 `/world proposals` 查看。`/world approve [編號]`（只有一個提案時可省略）同意後直接備份並刪除整批，不需進入維護；世界裡有玩家時，等全部離開才開始（`/world regen cancel` 取消，重啟後不會自動接續）。含領地的區塊略過，加 `--force` 才連領地刪除。`reject <編號>` 退回。對外開放建議設定 `web.keystore` 使用 HTTPS。像素字型為[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL）。
+`web.enabled` 開啟後可在網頁看各世界的俯視地圖。地圖會慢慢畫完已載入世界的所有已產生區塊（出生點往外），有玩家在線時放慢；之後每小時再補新的部分。
+
+`web.public` 開啟時任何人打開網址就能唯讀瀏覽（看得到大家的建築）。框選需要代碼：管理員用 `/world web [世界] [半徑]` 產生 30 分鐘有效的代碼與連結，在網頁輸入代碼（或直接開連結）後可在該世界框選送出提案。`web.public-url` 留空時連結用伺服器 IP 加 `web.port`（預設 8805，防火牆要開放）。
+
+伺服器用 `/world proposals` 查看提案。`/world approve [編號]`（只有一個提案時可省略）同意後直接備份並刪除整批，不需進入維護；世界裡有玩家時，等全部離開才開始（`/world regen cancel` 取消，重啟後不會自動接續）。含領地的區塊略過，加 `--force` 才連領地刪除。`reject <編號>` 退回。對外開放建議設定 `web.keystore` 使用 HTTPS。像素字型為[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL）。
 
 ## 設定 config.yml
 

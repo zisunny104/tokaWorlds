@@ -61,7 +61,30 @@ final class TileCache {
         return region;
     }
 
-    private static int index(int x, int z) { return (z & 31) << 5 | x & 31; }
+    /**
+     * The file of a region of 32×32 chunks as it was last written, gzip and all, or null. Safe from any thread: files are
+     * replaced whole.
+     */
+    byte[] stored(String world, int regionX, int regionZ) throws IOException {
+        Path file = root.resolve(world).resolve(regionX + "." + regionZ + ".bin");
+        return Files.exists(file) ? Files.readAllBytes(file) : null;
+    }
+
+    /** Which chunks of a stored region are drawn, by their index. Safe from any thread. */
+    java.util.Set<Integer> drawn(String world, int regionX, int regionZ) throws IOException {
+        var found = new java.util.HashSet<Integer>();
+        byte[] file = stored(world, regionX, regionZ);
+        if (file == null) return found;
+        try (DataInputStream in = new DataInputStream(new GZIPInputStream(new java.io.ByteArrayInputStream(file)))) {
+            for (int n = in.readInt(); n > 0; n--) {
+                found.add((int) in.readShort());
+                in.readNBytes(TILE);
+            }
+        }
+        return found;
+    }
+
+    static int index(int x, int z) { return (z & 31) << 5 | x & 31; }
 
     byte[] get(String world, int x, int z) throws IOException {
         return region(world, x, z).tiles.get(index(x, z));

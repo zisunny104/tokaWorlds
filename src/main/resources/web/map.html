@@ -23,9 +23,16 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 button[aria-pressed=true],button.primary{background:#4c8a34;box-shadow:inset 2px 2px 0 #7fc25f,inset -2px -4px 0 #2f5a1f}
 button:disabled{background:#2f2f2f;box-shadow:none;color:#8b8b8b;text-shadow:none;cursor:default}
 /* room around the map, so every chunk can be scrolled out from under the floating panels */
-main{position:fixed;inset:0;overflow:auto;display:flex;padding:72px 300px 96px 32px}
+main{position:fixed;inset:0;overflow:hidden}
 
-canvas{margin:auto;flex:none;image-rendering:pixelated;cursor:crosshair;touch-action:none;box-shadow:0 4px 8px #0008,0 18px 48px #000a}
+canvas{display:block;image-rendering:pixelated;cursor:grab;touch-action:none}
+[hidden]{display:none!important}
+#empty{position:absolute;inset:0;margin:0;display:grid;place-items:center;pointer-events:none;color:#aaa}
+select,input{font:inherit;color:#fff;background:#2f2f2f;border:2px solid #000;box-shadow:inset 2px 2px 0 #0008;padding:4px 8px;min-width:0;width:100%}
+label{display:block;font-size:13px;color:#ffff55}
+.code{display:flex;gap:6px}
+.code input{text-transform:uppercase}
+.code button{flex:none;padding:4px 10px 6px}
 aside{position:fixed;z-index:1;top:12px;right:12px;width:264px;max-height:calc(100dvh - 24px);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:2px solid #000;box-shadow:inset 2px 2px 0 #ffffff26,6px 6px 0 #00000055}
 aside.closed>:not(#fold){display:none}
 aside.closed{width:auto}
@@ -46,8 +53,7 @@ aside.closed #fold .open{display:block}
 #message{margin:0;font-size:13px}
 #message:empty{display:none}
 @media (max-width:720px){
-  main{padding:64px 16px 240px}
-  aside{top:auto;bottom:84px;left:12px;right:12px;width:auto;max-height:32dvh}
+  aside{top:auto;bottom:144px;left:12px;right:12px;width:auto;max-height:32dvh}
   aside.closed{left:auto}
   section.extra{display:none}
   /* keep sending reachable without scrolling the panel */
@@ -65,21 +71,27 @@ aside.closed #fold .open{display:block}
   <span id="status" data-t="loading"></span>
 </header>
 <nav class="float tools" data-a="tools">
-  <button id="move" aria-pressed="false" data-t="move"></button>
-  <button id="add" aria-pressed="true" data-t="add"></button>
-  <button id="remove" aria-pressed="false" data-t="remove"></button>
-  <button id="clear" disabled data-t="clear"></button>
-  <button id="refresh" data-t="refresh"></button>
+  <button id="move" class="pick" aria-pressed="false" data-t="move" hidden></button>
+  <button id="add" class="pick" aria-pressed="true" data-t="add" hidden></button>
+  <button id="remove" class="pick" aria-pressed="false" data-t="remove" hidden></button>
+  <button id="clear" class="pick" disabled data-t="clear" hidden></button>
+  <button id="refresh" class="pick" data-t="refresh" hidden></button>
   <button id="out" data-a="zoomOut">－</button>
   <button id="in" data-a="zoomIn">＋</button>
 </nav>
-<main><canvas width="0" height="0"></canvas></main>
+<main><canvas></canvas><p id="empty" role="status"></p></main>
 <aside>
   <button id="fold" aria-expanded="true" data-a="fold">
     <svg class="shut" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 1h10v1H1zM1 10h10v1H1zM1 2h1v8H1zM10 2h1v8h-1zM7 2h1v8H7zM3 3h1v1H3zM4 4h1v1H4zM5 5h1v2H5zM4 7h1v1H4zM3 8h1v1H3z"/></svg>
     <svg class="open" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 1h10v1H1zM1 10h10v1H1zM1 2h1v8H1zM10 2h1v8h-1zM5 3h2v1H5zM4 5h3v1H4zM5 6h2v2H5zM4 8h4v1H4z"/></svg>
   </button>
   <section>
+    <label for="world" data-t="world"></label>
+    <select id="world"></select>
+    <label for="code" data-t="code"></label>
+    <form class="code" id="enter"><input id="code" maxlength="8" autocomplete="off" spellcheck="false"><button data-t="enter"></button></form>
+  </section>
+  <section class="pick" hidden>
     <h2 data-t="picked"></h2>
     <div class="big" id="count">0</div>
   </section>
@@ -95,7 +107,7 @@ aside.closed #fold .open{display:block}
       <li><i style="border-color:var(--mark)"></i><span data-t="legendMark"></span></li>
     </ul>
   </section>
-  <button class="primary" id="send" disabled data-t="send"></button>
+  <button class="primary pick" id="send" disabled data-t="send" hidden></button>
   <p id="message" role="status"></p>
 </aside>
 <script>
@@ -105,121 +117,220 @@ const text = (key, value) => (TEXT[key] ?? key).replaceAll('{0}', value);
 document.querySelectorAll('[data-t]').forEach(e => e.textContent = text(e.dataset.t));
 document.querySelectorAll('[data-a]').forEach(e => { e.setAttribute('aria-label', text(e.dataset.a)); if (e.id === 'fold') e.title = text(e.dataset.a); });
 document.title = text('title');
-const key = location.hash.slice(1);
 const canvas = document.querySelector('canvas'), g = canvas.getContext('2d');
 const $ = id => document.getElementById(id);
 const color = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-let framed = false, data, base, scale = 2, from, to, adding = true, moving = false, pan, pinch;
 const view = document.querySelector('main'), touches = new Map();
-const picked = new Set();
+/* screen pixels per block; a region is 32×32 chunks, 512 blocks a side */
+const LEVELS = [.125, .25, .5, 1, 2, 3, 4, 6, 8];
+const REGION = 512, MAX_FETCHES = 4, FRESH = 60_000;
+let key = '', info = null, world = '', scale = 2, cx = 0, cz = 0;
+let from, to, adding = true, moving = false, pan, pinch, fetching = 0, waiting = false;
+const picked = new Set(), regions = new Map();
 
 function api(path, options = {}) {
-  return fetch(path, {...options, headers: {'X-Key': key}}).then(r => {
-    if (!r.ok) throw new Error(text(r.status === 403 ? 'expired' : 'refused'));
+  return fetch(path, {...options, headers: key ? {'X-Key': key} : {}}).then(r => {
+    if (!r.ok) throw Object.assign(new Error(text(r.status === 403 ? (key ? 'badCode' : 'expired') : 'refused')), {status: r.status});
     return r;
   });
 }
 
-async function load() {
+/** Whether chunks of the world on screen can be picked. */
+const picking = () => !!info && info.world === world;
+
+async function load(first) {
   try {
-    data = await (await api('/api/map')).json();
-    $('title').textContent = data.world;
-    if (!data.chunks) {
-      $('status').textContent = text('drawing', Math.floor(data.done * 100 / (data.size * data.size)));
-      data = null;
-      return setTimeout(load, 2000);
+    info = await (await api('/api/info')).json();
+  } catch (error) {
+    if (key) {
+      key = '';
+      $('message').textContent = error.message;
+      return load(first);
     }
-    $('status').textContent = text('size', data.size);
-    paint();
-    if (framed) return draw();
-    framed = true;
-    const room = Math.min(innerWidth, innerHeight) - 180;
-    scale = Math.max(.5, Math.min(6, Math.floor(room / (data.size * 16) * 2) / 2));
-    draw();
-  } catch (error) { $('status').textContent = error.message; }
+    info = null;
+    $('status').textContent = text('readonly');
+    $('message').textContent ||= text('code');
+    return;
+  }
+  const names = Object.keys(info.worlds);
+  $('world').replaceChildren(...names.map(n => new Option(n, n)));
+  if (first && info.world) go(info.world, info.center);
+  else go(names.includes(world) ? world : names[0], names.includes(world) ? null : info.worlds[names[0]]);
+  if (info.drawing) setTimeout(poll, 2000);
 }
 
-function paint() {
-  base = document.createElement('canvas');
-  base.width = base.height = data.size * 16;
-  const b = base.getContext('2d');
-  for (const [name, text] of Object.entries(data.chunks)) {
-    const [x, z] = name.split(',').map(Number), raw = atob(text), image = b.createImageData(16, 16);
+/** Shows a world, centred on a chunk when one is given. */
+function go(name, chunk) {
+  if (name !== world) { world = name; picked.clear(); }
+  if (chunk) { cx = chunk[0] * 16 + 8; cz = chunk[1] * 16 + 8; }
+  $('world').value = world;
+  state();
+  draw();
+}
+
+function state() {
+  const on = picking();
+  document.querySelectorAll('.pick').forEach(e => e.hidden = !on);
+  $('title').textContent = world || text('title');
+  $('status').textContent = on ? (info.drawing ? text('redrawing') : text('selecting', world)) : text('readonly');
+  canvas.style.cursor = on && !moving ? 'crosshair' : 'grab';
+}
+
+/** Waits for the area of a code to be drawn, then fetches the map again. */
+async function poll() {
+  try {
+    info = await (await api('/api/info')).json();
+  } catch (error) {
+    $('message').textContent = error.message;
+    return;
+  }
+  state();
+  if (info.drawing) return setTimeout(poll, 2000);
+  regions.forEach(r => r.at = 0);
+  draw();
+}
+
+/** The picture of a region, fetched when it is first seen and again when it is old. */
+function region(rx, rz) {
+  const name = `${world}/${rx},${rz}`;
+  let r = regions.get(name);
+  if (!r) regions.set(name, r = {at: 0, image: null, drawn: new Set(), busy: false});
+  if (!r.busy && Date.now() - r.at > FRESH) {
+    if (fetching < MAX_FETCHES) fetchRegion(r, world, rx, rz);
+    else waiting = true;
+  }
+  return r;
+}
+
+async function fetchRegion(r, of, rx, rz) {
+  r.busy = true;
+  fetching++;
+  try {
+    const response = await api(`/api/region?world=${encodeURIComponent(of)}&x=${rx}&z=${rz}`);
+    if (response.status === 200) read(r, await response.arrayBuffer());
+    else { r.image = null; r.drawn.clear(); }
+    r.at = Date.now();
+  } catch (error) {
+    r.at = Date.now() - FRESH + 5000;
+  }
+  r.busy = false;
+  fetching--;
+  later();
+}
+
+/** A tile file: a count, then for every tile its place in the region and 16×16 RGB. */
+function read(r, buffer) {
+  const data = new DataView(buffer), bytes = new Uint8Array(buffer);
+  r.image = document.createElement('canvas');
+  r.image.width = r.image.height = REGION;
+  const b = r.image.getContext('2d'), image = b.createImageData(16, 16);
+  r.drawn.clear();
+  for (let n = data.getInt32(0), at = 4; n > 0; n--, at += 770) {
+    const index = data.getInt16(at);
     for (let i = 0; i < 256; i++) {
-      for (let c = 0; c < 3; c++) image.data[i * 4 + c] = raw.charCodeAt(i * 3 + c);
+      for (let c = 0; c < 3; c++) image.data[i * 4 + c] = bytes[at + 2 + i * 3 + c];
       image.data[i * 4 + 3] = 255;
     }
-    b.putImageData(image, (x - data.minX) * 16, (z - data.minZ) * 16);
+    b.putImageData(image, (index & 31) * 16, (index >> 5) * 16);
+    r.drawn.add(index);
   }
 }
 
-function box(name, inset = 0) {
-  const [x, z] = name.split(',').map(Number), side = 16 * scale;
-  return [(x - data.minX) * side + inset, (z - data.minZ) * side + inset, side - 2 * inset, side - 2 * inset];
+const drawnChunk = (x, z) => regions.get(`${world}/${x >> 5},${z >> 5}`)?.drawn.has((z & 31) << 5 | x & 31);
+
+/* where a block is on the screen */
+const sx = x => Math.round((x - cx) * scale + canvas.width / 2);
+const sz = z => Math.round((z - cz) * scale + canvas.height / 2);
+
+let queued = false;
+function later() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; draw(); });
 }
 
 function layer(names, tone, fill) {
   g.strokeStyle = g.fillStyle = color(tone);
   g.lineWidth = 2;
+  const side = 16 * scale;
   for (const name of names) {
-    if (!data.chunks[name]) continue;
-    if (fill) { g.globalAlpha = .35; g.fillRect(...box(name)); g.globalAlpha = 1; }
-    g.strokeRect(...box(name, 1));
+    const [x, z] = name.split(',').map(Number), left = sx(x * 16), top = sz(z * 16);
+    if (left > canvas.width || top > canvas.height || left + side < 0 || top + side < 0) continue;
+    if (fill) { g.globalAlpha = .35; g.fillRect(left, top, side, side); g.globalAlpha = 1; }
+    g.strokeRect(left + 1, top + 1, Math.max(0, side - 2), Math.max(0, side - 2));
   }
 }
 
-/** The chunks under the current drag, whole chunks only. */
+/** The chunks under the current drag, drawn chunks only. */
 function dragged() {
   const names = [];
   if (!from) return names;
-  for (let x = Math.min(from[0], to[0]); x <= Math.max(from[0], to[0]); x++)
-    for (let z = Math.min(from[1], to[1]); z <= Math.max(from[1], to[1]); z++)
-      if (data.chunks[`${x},${z}`]) names.push(`${x},${z}`);
+  const x1 = Math.min(from[0], to[0]), x2 = Math.max(from[0], to[0]), z1 = Math.min(from[1], to[1]), z2 = Math.max(from[1], to[1]);
+  /* far beyond what the server accepts in one proposal */
+  if ((x2 - x1 + 1) * (z2 - z1 + 1) > 20000) return names;
+  for (let x = x1; x <= x2; x++)
+    for (let z = z1; z <= z2; z++)
+      if (drawnChunk(x, z)) names.push(`${x},${z}`);
   return names;
 }
 
 function draw() {
-  if (!data) return;
-  canvas.width = canvas.height = data.size * 16 * scale;
+  if (canvas.width !== view.clientWidth || canvas.height !== view.clientHeight) {
+    canvas.width = view.clientWidth;
+    canvas.height = view.clientHeight;
+  } else g.clearRect(0, 0, canvas.width, canvas.height);
+  if (!world) return;
   g.imageSmoothingEnabled = false;
-  g.drawImage(base, 0, 0, canvas.width, canvas.height);
-  g.strokeStyle = 'rgba(0,0,0,.28)';
-  g.lineWidth = 1;
-  g.beginPath();
-  for (let i = 0; i <= data.size; i++) {
-    const p = i * 16 * scale + .5;
-    g.moveTo(p, 0); g.lineTo(p, canvas.height);
-    g.moveTo(0, p); g.lineTo(canvas.width, p);
+  const left = cx - canvas.width / 2 / scale, top = cz - canvas.height / 2 / scale;
+  const right = cx + canvas.width / 2 / scale, bottom = cz + canvas.height / 2 / scale;
+  let any = false, pending = false;
+  waiting = false;
+  for (let rx = Math.floor(left / REGION); rx <= Math.floor(right / REGION); rx++)
+    for (let rz = Math.floor(top / REGION); rz <= Math.floor(bottom / REGION); rz++) {
+      const r = region(rx, rz);
+      pending ||= r.busy || !r.at;
+      if (!r.image) continue;
+      any = true;
+      const x = sx(rx * REGION), z = sz(rz * REGION);
+      g.drawImage(r.image, x, z, sx((rx + 1) * REGION) - x, sz((rz + 1) * REGION) - z);
+    }
+  if (scale >= 1) {
+    g.strokeStyle = 'rgba(0,0,0,.28)';
+    g.lineWidth = 1;
+    g.beginPath();
+    for (let x = Math.ceil(left / 16) * 16; x <= right; x += 16) { g.moveTo(sx(x) + .5, 0); g.lineTo(sx(x) + .5, canvas.height); }
+    for (let z = Math.ceil(top / 16) * 16; z <= bottom; z += 16) { g.moveTo(0, sz(z) + .5); g.lineTo(canvas.width, sz(z) + .5); }
+    g.stroke();
   }
-  g.stroke();
-  layer(data.claims, '--claim', true);
-  layer(data.marks, '--mark', false);
-  const preview = new Set(picked);
-  dragged().forEach(n => adding ? preview.add(n) : preview.delete(n));
-  layer(preview, '--pick', true);
-  $('count').textContent = preview.size;
-  $('send').disabled = $('clear').disabled = !picked.size;
+  if (picking()) {
+    layer(info.claims, '--claim', true);
+    layer(info.marks, '--mark', false);
+    const preview = new Set(picked);
+    dragged().forEach(n => adding ? preview.add(n) : preview.delete(n));
+    layer(preview, '--pick', true);
+    $('count').textContent = preview.size;
+    $('send').disabled = $('clear').disabled = !picked.size;
+  }
+  $('empty').textContent = any ? '' : pending || waiting ? text('loading') : text('nothing');
 }
 
 function at(event) {
-  const r = canvas.getBoundingClientRect(), side = 16 * scale * r.width / canvas.width;
-  return [data.minX + Math.floor((event.clientX - r.left) / side), data.minZ + Math.floor((event.clientY - r.top) / side)];
+  const r = canvas.getBoundingClientRect();
+  return [Math.floor((cx + (event.clientX - r.left - r.width / 2) / scale) / 16), Math.floor((cz + (event.clientY - r.top - r.height / 2) / scale) / 16)];
 }
-
-const LEVELS = [.5, 1, 1.5, 2, 3, 4, 6, 8];
 
 /** Changes the zoom keeping the map point under (x, y) of the window where it is. */
 function zoom(next, x = innerWidth / 2, y = innerHeight / 2) {
-  if (!data) return;
   next = Math.max(LEVELS[0], Math.min(LEVELS[LEVELS.length - 1], next));
   if (next === scale) return;
-  const before = canvas.getBoundingClientRect(), fx = (x - before.left) / before.width, fy = (y - before.top) / before.height;
+  const dx = x - innerWidth / 2, dy = y - innerHeight / 2;
+  cx += dx / scale - dx / next;
+  cz += dy / scale - dy / next;
   scale = next;
-  draw();
-  const after = canvas.getBoundingClientRect();
-  view.scrollBy(after.left + fx * after.width - x, after.top + fy * after.height - y);
+  later();
 }
 const step = (direction, x, y) => zoom(direction > 0 ? LEVELS.find(l => l > scale) ?? scale : [...LEVELS].reverse().find(l => l < scale) ?? scale, x, y);
+const shift = (dx, dy) => { cx += dx / scale; cz += dy / scale; later(); };
 
 view.addEventListener('wheel', e => { e.preventDefault(); step(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY); }, {passive: false});
 
@@ -230,32 +341,32 @@ function fingers() {
 }
 
 canvas.onpointerdown = e => {
-  if (!data) return;
   canvas.setPointerCapture(e.pointerId);
   touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (touches.size === 2) {
     // A second finger turns the gesture into zooming; the half-made selection is dropped.
     from = pan = null;
     pinch = {...fingers(), scale};
-    draw();
+    later();
   } else if (touches.size === 1) {
-    if (moving || e.button === 1) { e.preventDefault(); pan = {x: e.clientX, y: e.clientY}; }
-    else if (e.button === 0) { from = to = at(e); draw(); }
+    if (!picking() || moving || e.button === 1) { e.preventDefault(); pan = {x: e.clientX, y: e.clientY}; }
+    else if (e.button === 0) { from = to = at(e); later(); }
   }
 };
 canvas.onpointermove = e => {
-  if (!data) return;
   if (touches.has(e.pointerId)) touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (pinch && touches.size === 2) {
     const now = fingers();
-    view.scrollBy(pinch.x - now.x, pinch.y - now.y);
-    zoom(pinch.scale * now.gap / pinch.gap, now.x, now.y);
+    shift(pinch.x - now.x, pinch.y - now.y);
+    // the nearest level, so that tiles stay sharp
+    const wanted = pinch.scale * now.gap / pinch.gap;
+    zoom(LEVELS.reduce((a, b) => Math.abs(Math.log(b / wanted)) < Math.abs(Math.log(a / wanted)) ? b : a), now.x, now.y);
     pinch.x = now.x;
     pinch.y = now.y;
     return;
   }
   if (pan) {
-    view.scrollBy(pan.x - e.clientX, pan.y - e.clientY);
+    shift(pan.x - e.clientX, pan.y - e.clientY);
     pan = {x: e.clientX, y: e.clientY};
     return;
   }
@@ -263,7 +374,7 @@ canvas.onpointermove = e => {
   $('chunk').textContent = `${x}, ${z}`;
   $('x').textContent = `${x * 16} ～ ${x * 16 + 15}`;
   $('z').textContent = `${z * 16} ～ ${z * 16 + 15}`;
-  if (from && (to[0] !== x || to[1] !== z)) { to = [x, z]; draw(); }
+  if (from && (to[0] !== x || to[1] !== z)) { to = [x, z]; later(); }
 };
 function release(e, keep) {
   touches.delete(e.pointerId);
@@ -272,10 +383,13 @@ function release(e, keep) {
   if (!from) return;
   if (keep) dragged().forEach(n => adding ? picked.add(n) : picked.delete(n));
   from = null;
-  draw();
+  later();
 }
 canvas.onpointerup = e => release(e, true);
 canvas.onpointercancel = e => release(e, false);
+addEventListener('resize', later);
+/* what has been drawn since is fetched while the page stays open */
+setInterval(() => { if (!document.hidden) later(); }, FRESH);
 
 function mode(value) {
   moving = value === 'move';
@@ -283,6 +397,16 @@ function mode(value) {
   for (const id of ['move', 'add', 'remove']) $(id).setAttribute('aria-pressed', id === value);
   canvas.style.cursor = moving ? 'grab' : 'crosshair';
 }
+function use(code) {
+  key = code.trim().toUpperCase();
+  $('code').value = key;
+  $('message').textContent = '';
+  picked.clear();
+  load(true);
+}
+$('enter').onsubmit = e => { e.preventDefault(); use($('code').value); };
+addEventListener('hashchange', () => use(location.hash.slice(1)));
+$('world').onchange = () => go($('world').value, info.world === $('world').value ? info.center : info.worlds[$('world').value]);
 $('fold').onclick = () => {
   const closed = document.querySelector('aside').classList.toggle('closed');
   const label = text(closed ? 'unfold' : 'fold');
@@ -296,12 +420,12 @@ $('remove').onclick = () => mode('remove');
 $('refresh').onclick = async () => {
   try {
     await api('/api/refresh', {method: 'POST'});
-    $('message').textContent = text('redrawing');
-    data = null;
-    load();
-  } catch (error) { $('message').textContent = text('tooSoon'); }
+    info.drawing = true;
+    state();
+    setTimeout(poll, 2000);
+  } catch (error) { $('message').textContent = text(error.status === 429 ? 'tooSoon' : 'badCode'); }
 };
-$('clear').onclick = () => { picked.clear(); draw(); };
+$('clear').onclick = () => { picked.clear(); later(); };
 $('in').onclick = () => step(1);
 $('out').onclick = () => step(-1);
 $('send').onclick = async () => {
@@ -314,7 +438,7 @@ $('send').onclick = async () => {
     $('message').textContent = text('sent', sent);
   } catch (error) { $('message').textContent = error.message; $('send').disabled = false; }
 };
-load();
+use(location.hash.slice(1));
 </script>
 </body>
 </html>

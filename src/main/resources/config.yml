@@ -85,7 +85,6 @@ palette-repair:
   run-with-players: true
   chunks-per-second-online: 8
   # 掃描範圍：以原點為中心往四方各幾個區塊（160 約等於 2560 格）。沒有區塊的位置只查一次，不佔每秒區塊額度。
-  radius-chunks: 160
   # 每步（每秒一次）最多查幾個位置，避免單步太久。
   lookups-per-step: 400
 
@@ -104,6 +103,8 @@ web:
   enabled: false
   bind: 0.0.0.0
   port: 8805
+  # true：任何人打開網址就能唯讀瀏覽已畫好的地圖（看得到大家的建築）；框選送提案仍需要在遊戲內產生的代碼。
+  public: false
   # 給管理員看的網址開頭，例如 https://map.example.com:8805
   # 留空則用伺服器 IP 加上面的連接埠；在 NAT 或反向代理後面時請自行填寫。
   public-url: ""
@@ -118,7 +119,7 @@ web:
     entry: "zh_hant.otf.woff2"
   # 畫地圖時每個 tick 處理幾個區塊。
   chunks-per-tick: 2
-  # 畫好的地圖存在 map-cache/。沒有玩家在線時，慢慢把已載入世界出生點周圍補完。
+  # 畫好的地圖存在 map-cache/。會把已載入世界已產生的區塊全部畫完（出生點往外），有玩家在線時放慢五倍。
   cache:
     fill: true
     radius-chunks: 128

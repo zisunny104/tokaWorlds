@@ -40,7 +40,7 @@ help:
 
 msg:
   web:
-    link: "§aWeb map (valid for ${1} minutes, do not share): §b${0}"
+    link: "§aWeb map picking (valid ${1} minutes, keep it private) code §e${2}§a: §b${0}"
     address: "<server address>"
   regen:
     entered: "§aWorld ${0} is in maintenance: chunks generated now are listed for regeneration, and you can mark chunks by hand. Run the command again to leave."
@@ -409,6 +409,13 @@ palette:
     waiting: "waiting until nobody is online"
 
 web:
+  world: "World"
+  code: "Selection code"
+  enter: "Apply"
+  readonly: "Viewing only"
+  badCode: "Wrong or expired code"
+  selecting: "Picking in {0}"
+  nothing: "Nothing drawn for this world yet"
   title: "World maintenance map"
   loading: "Loading…"
   tools: "Editing tools"
@@ -431,8 +438,6 @@ web:
   send: "Send for review"
   expired: "This link has expired; get a new one in game"
   refused: "The server refused the request"
-  drawing: "Drawing the map {0}%"
-  size: "{0} × {0} chunks"
   redrawing: "Redrawing this map area"
   tooSoon: "Just updated; try again later"
   sent: "{0} chunks sent. Review them on the server with /world proposals."
