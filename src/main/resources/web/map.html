@@ -50,6 +50,7 @@ i{width:16px;height:16px;border:3px solid}
 #fold svg{width:24px;height:24px;fill:#fff;filter:drop-shadow(2px 2px 0 var(--shade))}
 #fold .open,aside.closed #fold .shut{display:none}
 aside.closed #fold .open{display:block}
+summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
 .layer{display:flex;align-items:center;gap:8px;font-size:inherit;color:inherit;cursor:pointer}
 .layer input{width:auto;margin:0}
 #message{margin:0;font-size:13px}
@@ -90,8 +91,11 @@ aside.closed #fold .open{display:block}
   <section>
     <label for="world" data-t="world"></label>
     <select id="world"></select>
-    <label for="code" data-t="code"></label>
-    <form class="code" id="enter"><input id="code" maxlength="8" autocomplete="off" spellcheck="false"><button data-t="enter"></button></form>
+    <details id="editor">
+      <summary data-t="edit"></summary>
+      <label for="code" data-t="code"></label>
+      <form class="code" id="enter"><input id="code" maxlength="8" autocomplete="off" spellcheck="false"><button data-t="enter"></button></form>
+    </details>
   </section>
   <section class="pick" hidden>
     <h2 data-t="picked"></h2>
@@ -110,7 +114,7 @@ aside.closed #fold .open{display:block}
     <h2 data-t="cursor"></h2>
     <dl><dt data-t="chunk"></dt><dd id="chunk">—</dd><dt>X</dt><dd id="x">—</dd><dt>Z</dt><dd id="z">—</dd></dl>
   </section>
-  <section class="extra">
+  <section class="extra pick" hidden>
     <h2 data-t="legend"></h2>
     <ul>
       <li><i style="border-color:var(--pick);background:color-mix(in srgb,var(--pick) 35%,transparent)"></i><span data-t="legendPick"></span></li>
@@ -166,6 +170,7 @@ async function load(first) {
     info = null;
     $('status').textContent = text('readonly');
     $('message').textContent ||= text('code');
+    $('editor').open = true;
     return;
   }
   const names = Object.keys(info.worlds);

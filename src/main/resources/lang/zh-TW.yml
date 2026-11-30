@@ -562,6 +562,7 @@ web:
   facilities: "設施"
   claims: "領地"
   under: "游標下"
+  edit: "編輯"
   send: "送出審核"
   expired: "連結已失效，請在遊戲內重新取得"
   refused: "伺服器拒絕了這個要求"

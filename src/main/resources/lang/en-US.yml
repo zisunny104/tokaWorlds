@@ -441,6 +441,7 @@ web:
   facilities: "Facilities"
   claims: "Claims"
   under: "Under the cursor"
+  edit: "Edit"
   send: "Send for review"
   expired: "This link has expired; get a new one in game"
   refused: "The server refused the request"
