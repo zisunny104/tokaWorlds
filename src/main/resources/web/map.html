@@ -146,6 +146,8 @@ const view = document.querySelector('main'), touches = new Map();
 /* screen pixels per block; a region is 32×32 chunks, 512 blocks a side */
 const LEVELS = [.125, .25, .5, 1, 2, 3, 4, 6, 8];
 const REGION = 512, MAX_FETCHES = 4, FRESH = 60_000;
+/* kept low on purpose: a proxy in front of the map counts every request */
+const FAR_FRESH = 300_000, EMPTY_FRESH = 600_000, PER_SECOND = 8, BURST = 24, BACK_OFF = 60_000;
 /* region pictures kept in memory, about 1 MB each; those on screen are never dropped */
 const KEPT = 48;
 let frame = 0;
@@ -223,13 +225,30 @@ async function poll() {
   draw();
 }
 
+/* how many region requests may start now, and until when none may after the server said too many */
+let allowance = BURST, filled = Date.now(), held = 0, woken = false;
+function mayFetch() {
+  const now = Date.now();
+  allowance = Math.min(BURST, allowance + (now - filled) * PER_SECOND / 1000);
+  filled = now;
+  if (now >= held && allowance >= 1) { allowance--; return true; }
+  if (!woken) {
+    woken = true;
+    setTimeout(() => { woken = false; later(); }, Math.max(held - now, 1000 / PER_SECOND));
+  }
+  return false;
+}
+
+/* how long a region's picture is good for: longer where nothing is drawn, and when looking from far away */
+const lasts = r => r.empty ? EMPTY_FRESH : scale < 1 ? FAR_FRESH : FRESH;
+
 /** The picture of a region, fetched when it is first seen and again when it is old. */
 function region(rx, rz) {
   const name = `${world}/${rx},${rz}`;
   let r = regions.get(name);
-  if (!r) regions.set(name, r = {at: 0, image: null, sum: null, used: 0, drawn: new Set(), busy: false});
-  if (!r.busy && Date.now() - r.at > FRESH) {
-    if (fetching < MAX_FETCHES) fetchRegion(r, world, rx, rz);
+  if (!r) regions.set(name, r = {at: 0, empty: false, image: null, sum: null, used: 0, drawn: new Set(), busy: false});
+  if (!r.busy && Date.now() - r.at > lasts(r)) {
+    if (fetching < MAX_FETCHES && mayFetch()) fetchRegion(r, world, rx, rz);
     else waiting = true;
   }
   return r;
@@ -242,9 +261,11 @@ async function fetchRegion(r, of, rx, rz) {
     const response = await api(`/api/region?world=${encodeURIComponent(of)}&x=${rx}&z=${rz}`);
     if (response.status === 200) read(r, await response.arrayBuffer());
     else { r.image = r.sum = null; r.drawn.clear(); }
+    r.empty = response.status !== 200;
     r.at = Date.now();
   } catch (error) {
-    r.at = Date.now() - FRESH + 5000;
+    if (error.status === 429) held = Date.now() + BACK_OFF;
+    r.at = Date.now() - lasts(r) + 5000;
   }
   r.busy = false;
   fetching--;
