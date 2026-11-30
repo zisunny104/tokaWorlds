@@ -402,6 +402,7 @@ function details(x, z) {
   for (const {kind, row, x1, z1, x2, z2} of found) {
     parts.push(line('h2', plain(row.name) || text(kind)),
       line('p', text(kind)),
+      ...(row.owner ? [line('p', (TEXT.owner ?? 'owner').replace('{0}', row.owner))] : []),
       line('p', `X ${x1} ～ ${x2}　Z ${z1} ～ ${z2}`),
       line('p', (TEXT.size ?? 'size').replace('{0}', x2 - x1 + 1).replace('{1}', z2 - z1 + 1)));
     if (row.boxes.length > 1) parts.push(line('p', text('boxes', row.boxes.length)));

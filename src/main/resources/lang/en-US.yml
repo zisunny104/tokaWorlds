@@ -429,6 +429,7 @@ palette:
     waiting: "waiting until nobody is online"
 
 web:
+  owner: "Owner {0}"
   size: "{0} × {1} blocks"
   boxes: "{0} parts"
   close: "Close"
