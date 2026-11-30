@@ -550,6 +550,9 @@ palette:
 
 # web.<名>：網頁地圖上的文字；{0} 由網頁填入
 web:
+  size: "大小 {0} × {1} 格"
+  boxes: "由 {0} 塊範圍組成"
+  close: "關閉"
   world: "世界"
   code: "選區代碼"
   enter: "套用"

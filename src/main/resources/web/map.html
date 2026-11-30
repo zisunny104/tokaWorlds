@@ -55,6 +55,10 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
 .layer input{width:auto;margin:0}
 #message{margin:0;font-size:13px}
 #message:empty{display:none}
+#detail{top:72px;left:12px;width:264px;max-width:calc(100% - 24px);max-height:45dvh;overflow:auto;padding:8px 12px;text-shadow:2px 2px 0 var(--shade)}
+#detail h2{font-size:14px;margin:6px 0 2px;color:#ffff55}
+#detail p{margin:0;font-size:13px}
+#detail button{float:right;min-width:32px;padding:0 8px 4px}
 @media (max-width:720px){
   aside{top:auto;bottom:144px;left:12px;right:12px;width:auto;max-height:32dvh}
   aside.closed{left:auto}
@@ -84,6 +88,7 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
   <button id="in" data-a="zoomIn">＋</button>
 </nav>
 <main><canvas></canvas><p id="empty" role="status"></p></main>
+<div class="float" id="detail" hidden></div>
 <aside>
   <button id="fold" aria-expanded="true" data-a="fold">
     <svg class="shut" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 1h10v1H1zM1 10h10v1H1zM1 2h1v8H1zM10 2h1v8h-1zM7 2h1v8H7zM3 3h1v1H3zM4 4h1v1H4zM5 5h1v2H5zM4 7h1v1H4zM3 8h1v1H3z"/></svg>
@@ -188,7 +193,7 @@ async function load(first) {
 
 /** Shows a world, centred on a chunk when one is given. */
 function go(name, chunk) {
-  if (name !== world) { world = name; picked.clear(); }
+  if (name !== world) { world = name; picked.clear(); $('detail').hidden = true; }
   if (chunk) { cx = chunk[0] * 16 + 8; cz = chunk[1] * 16 + 8; }
   $('world').value = world;
   state();
@@ -376,6 +381,35 @@ function overlays() {
   }
 }
 
+/** A card about everything shown under a block, the smallest first; closed by a press on nothing. */
+function details(x, z) {
+  const data = outlines.get(world)?.data, found = [];
+  if (data) for (const kind of Object.keys(KINDS)) {
+    if (!$(`show-${kind}`).checked) continue;
+    for (const row of data[kind]) {
+      if (!row.boxes.some(([x1, z1, x2, z2]) => x >= x1 && x <= x2 && z >= z1 && z <= z2)) continue;
+      const x1 = Math.min(...row.boxes.map(b => b[0])), z1 = Math.min(...row.boxes.map(b => b[1]));
+      const x2 = Math.max(...row.boxes.map(b => b[2])), z2 = Math.max(...row.boxes.map(b => b[3]));
+      found.push({kind, row, x1, z1, x2, z2});
+    }
+  }
+  found.sort((a, b) => (a.x2 - a.x1 + 1) * (a.z2 - a.z1 + 1) - (b.x2 - b.x1 + 1) * (b.z2 - b.z1 + 1));
+  const line = (tag, content) => Object.assign(document.createElement(tag), {textContent: content});
+  const close = line('button', '×');
+  close.setAttribute('aria-label', text('close'));
+  close.onclick = () => $('detail').hidden = true;
+  const parts = [close];
+  for (const {kind, row, x1, z1, x2, z2} of found) {
+    parts.push(line('h2', plain(row.name) || text(kind)),
+      line('p', text(kind)),
+      line('p', `X ${x1} ～ ${x2}　Z ${z1} ～ ${z2}`),
+      line('p', (TEXT.size ?? 'size').replace('{0}', x2 - x1 + 1).replace('{1}', z2 - z1 + 1)));
+    if (row.boxes.length > 1) parts.push(line('p', text('boxes', row.boxes.length)));
+  }
+  $('detail').replaceChildren(...parts);
+  $('detail').hidden = !found.length;
+}
+
 /** The names of what is under a block, in the layers that are shown. */
 function under(x, z) {
   const data = outlines.get(world)?.data, names = [];
@@ -507,7 +541,8 @@ canvas.onpointerdown = e => {
     later();
   } else if (touches.size === 1) {
     // In point mode a drag still moves the map; only a press that stays where it was marks.
-    tap = picking() && pointing && e.button === 0 ? {x: e.clientX, y: e.clientY} : null;
+    // Where the map is only moved or looked at, a press that stays asks about the place.
+    tap = (!picking() || moving || pointing) && e.button === 0 ? {x: e.clientX, y: e.clientY} : null;
     if (!picking() || moving || pointing || e.button === 1) { e.preventDefault(); pan = {x: e.clientX, y: e.clientY}; }
     else if (e.button === 0) { from = to = at(e); later(); }
   }
@@ -538,7 +573,11 @@ canvas.onpointermove = e => {
   if (from && (to[0] !== x || to[1] !== z)) { to = [x, z]; later(); }
 };
 function release(e, keep) {
-  if (keep && tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) mark(e);
+  // a finger moves a little more than a mouse
+  if (keep && tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) {
+    if (pointing && picking()) mark(e);
+    else details(...blockAt(e));
+  }
   tap = null;
   touches.delete(e.pointerId);
   if (touches.size < 2) pinch = null;

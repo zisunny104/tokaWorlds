@@ -429,6 +429,9 @@ palette:
     waiting: "waiting until nobody is online"
 
 web:
+  size: "{0} × {1} blocks"
+  boxes: "{0} parts"
+  close: "Close"
   world: "World"
   code: "Selection code"
   enter: "Apply"
