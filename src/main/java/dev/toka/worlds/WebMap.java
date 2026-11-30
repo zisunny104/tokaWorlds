@@ -638,7 +638,7 @@ final class WebMap implements Listener {
                     send(exchange, 400, "text/plain", new byte[0]);
                     return;
                 }
-                send(exchange, 200, "application/json", layers.json(world, session != null).getBytes(StandardCharsets.UTF_8));
+                send(exchange, 200, "application/json", layers.json(world).getBytes(StandardCharsets.UTF_8));
                 return;
             }
             if (session == null) {
