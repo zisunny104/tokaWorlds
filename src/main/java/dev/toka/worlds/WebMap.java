@@ -107,6 +107,7 @@ final class WebMap implements Listener {
     private final java.util.LinkedHashSet<String> stale = new java.util.LinkedHashSet<>();
     /** The worlds and the chunk of their spawn, noted by the server thread for the web threads. */
     private volatile Map<String, int[]> worlds = Map.of();
+    private final MapLayers layers = new MapLayers();
     /** Wrong codes in the running minute, against guessing. */
     private int wrong;
     private long wrongMinute;
@@ -121,7 +122,7 @@ final class WebMap implements Listener {
 
     private String t(String key, Object... args) { return messages.text(key, args); }
 
-    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing");
+    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "regions", "facilities", "claims", "under", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing");
 
     /** The page in the current language; its texts are the web.* keys and are put in at every request, so a reload shows. */
     static byte[] localised(String page, Messages messages) {
@@ -173,12 +174,38 @@ final class WebMap implements Listener {
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::flush, 1200);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::drain, 20);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::redrawStale, 10);
+            plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::gatherLayers, 600);
+            // After the other plugins are up.
+            plugin.getServer().getScheduler().scheduleDelayedTask(plugin, this::gatherLayers, 100);
             noteWorlds();
             plugin.getLogger().info(t("log.web.started", address.getPort()));
             prepareFont();
         } catch (Exception failure) {
             plugin.getLogger().error(t("log.web.failed"), failure);
             stop();
+        }
+    }
+
+    private void gatherLayers() {
+        try {
+            layers.update(layerRows("tokaRegions"), layerRows("tokaLand"));
+        } catch (RuntimeException failure) {
+            plugin.getLogger().warning(t("log.web.layersFailed", String.valueOf(failure.getMessage())));
+        }
+    }
+
+    /** What a plugin has to show on the map; nothing when it is missing or older. */
+    private String layerRows(String name) {
+        var other = plugin.getServer().getPluginManager().getPlugin(name);
+        if (other == null || !other.isEnabled()) return "[]";
+        try {
+            return (String) other.getClass().getMethod("mapLayerJson").invoke(null);
+        } catch (NoSuchMethodException older) {
+            return "[]";
+        } catch (ReflectiveOperationException failure) {
+            Throwable cause = failure.getCause() != null ? failure.getCause() : failure;
+            plugin.getLogger().warning(t("log.web.layersFailed", name + ": " + cause.getMessage()));
+            return "[]";
         }
     }
 
@@ -590,6 +617,15 @@ final class WebMap implements Listener {
                 }
                 headers.set("Content-Encoding", "gzip");
                 send(exchange, 200, "application/octet-stream", file);
+                return;
+            }
+            if (method.equals("GET") && path.equals("/api/layers")) {
+                String world = query(exchange.getRequestURI().getQuery()).get("world");
+                if (world == null || !worlds.containsKey(world) || !open && !world.equals(session.world)) {
+                    send(exchange, 400, "text/plain", new byte[0]);
+                    return;
+                }
+                send(exchange, 200, "application/json", layers.json(world, session != null).getBytes(StandardCharsets.UTF_8));
                 return;
             }
             if (session == null) {

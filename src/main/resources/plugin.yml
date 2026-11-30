@@ -1,9 +1,9 @@
 name: tokaWorlds
 main: dev.toka.worlds.Main
-version: "1.5.2"
+version: "1.6.0"
 api: ["1.0.4"]
 load: POSTWORLD
-softdepend: [tokaPortal, tokaLand]
+softdepend: [tokaPortal, tokaLand, tokaRegions]
 commands:
   world:
     aliases: [worlds]

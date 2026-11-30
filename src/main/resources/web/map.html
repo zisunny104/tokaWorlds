@@ -50,6 +50,8 @@ i{width:16px;height:16px;border:3px solid}
 #fold svg{width:24px;height:24px;fill:#fff;filter:drop-shadow(2px 2px 0 var(--shade))}
 #fold .open,aside.closed #fold .shut{display:none}
 aside.closed #fold .open{display:block}
+.layer{display:flex;align-items:center;gap:8px;font-size:inherit;color:inherit;cursor:pointer}
+.layer input{width:auto;margin:0}
 #message{margin:0;font-size:13px}
 #message:empty{display:none}
 @media (max-width:720px){
@@ -96,6 +98,15 @@ aside.closed #fold .open{display:block}
     <div class="big" id="count">0</div>
   </section>
   <section>
+    <h2 data-t="layers"></h2>
+    <ul>
+      <li><label class="layer"><input type="checkbox" id="show-regions" checked><i style="border-color:#55ff55"></i><span data-t="regions"></span></label></li>
+      <li><label class="layer"><input type="checkbox" id="show-facilities" checked><i style="border-color:#ff55ff"></i><span data-t="facilities"></span></label></li>
+      <li><label class="layer"><input type="checkbox" id="show-claims"><i style="border-color:#ffff55"></i><span data-t="claims"></span></label></li>
+    </ul>
+    <dl><dt data-t="under"></dt><dd id="under">—</dd></dl>
+  </section>
+  <section>
     <h2 data-t="cursor"></h2>
     <dl><dt data-t="chunk"></dt><dd id="chunk">—</dd><dt>X</dt><dd id="x">—</dd><dt>Z</dt><dd id="z">—</dd></dl>
   </section>
@@ -127,6 +138,11 @@ const REGION = 512, MAX_FETCHES = 4, FRESH = 60_000;
 let key = '', info = null, world = '', scale = 2, cx = 0, cz = 0;
 let from, to, adding = true, moving = false, pan, pinch, fetching = 0, waiting = false;
 const picked = new Set(), regions = new Map();
+/* outlines of regions, facilities and claims, by world */
+const KINDS = {regions: '#55ff55', facilities: '#ff55ff', claims: '#ffff55'};
+/* the game's colour codes, for regions that have one */
+const CODES = ['#000000', '#0000aa', '#00aa00', '#00aaaa', '#aa0000', '#aa00aa', '#ffaa00', '#aaaaaa', '#555555', '#5555ff', '#55ff55', '#55ffff', '#ff5555', '#ff55ff', '#ffff55', '#ffffff'];
+const outlines = new Map();
 
 function api(path, options = {}) {
   return fetch(path, {...options, headers: key ? {'X-Key': key} : {}}).then(r => {
@@ -274,6 +290,65 @@ function dragged() {
   return names;
 }
 
+function outline(name) {
+  let o = outlines.get(name);
+  if (!o) outlines.set(name, o = {at: 0, data: null});
+  if (Date.now() - o.at > FRESH) {
+    o.at = Date.now();
+    api(`/api/layers?world=${encodeURIComponent(name)}`).then(r => r.json()).then(data => { o.data = data; later(); }).catch(() => {});
+  }
+  return o.data;
+}
+
+const plain = name => (name ?? '').replace(/§./g, '');
+const tint = (kind, row) => kind === 'regions' && /^§[0-9a-f]$/.test(row.color) ? CODES[parseInt(row.color[1], 16)] : KINDS[kind];
+
+function overlays() {
+  const data = outline(world);
+  if (!data) return;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = getComputedStyle(document.body).font;
+  const labels = [];
+  for (const kind of Object.keys(KINDS)) {
+    if (!$(`show-${kind}`).checked) continue;
+    for (const row of data[kind]) {
+      g.strokeStyle = g.fillStyle = tint(kind, row);
+      g.lineWidth = kind === 'regions' ? 3 : 2;
+      let widest = null;
+      for (const [x1, z1, x2, z2] of row.boxes) {
+        const left = sx(x1), top = sz(z1), width = sx(x2 + 1) - left, height = sz(z2 + 1) - top;
+        if (left > canvas.width || top > canvas.height || left + width < 0 || top + height < 0) continue;
+        g.globalAlpha = kind === 'regions' ? .12 : .25;
+        g.fillRect(left, top, width, height);
+        g.globalAlpha = 1;
+        g.strokeRect(left, top, width, height);
+        if (!widest || width * height > widest[2] * widest[3]) widest = [left, top, width, height];
+      }
+      const label = plain(row.name);
+      if (widest && label && g.measureText(label).width < widest[2] && widest[3] > 18) labels.push([label, widest]);
+    }
+  }
+  g.lineWidth = 3;
+  g.strokeStyle = '#000';
+  g.fillStyle = '#fff';
+  for (const [label, [left, top, width, height]] of labels) {
+    g.strokeText(label, left + width / 2, top + height / 2);
+    g.fillText(label, left + width / 2, top + height / 2);
+  }
+}
+
+/** The names of what is under a block, in the layers that are shown. */
+function under(x, z) {
+  const data = outlines.get(world)?.data, names = [];
+  if (data) for (const kind of Object.keys(KINDS)) {
+    if (!$(`show-${kind}`).checked) continue;
+    for (const row of data[kind])
+      if (row.boxes.some(([x1, z1, x2, z2]) => x >= x1 && x <= x2 && z >= z1 && z <= z2)) names.push(plain(row.name) || text(kind));
+  }
+  return names.join('、') || '—';
+}
+
 function draw() {
   if (canvas.width !== view.clientWidth || canvas.height !== view.clientHeight) {
     canvas.width = view.clientWidth;
@@ -302,6 +377,7 @@ function draw() {
     for (let z = Math.ceil(top / 16) * 16; z <= bottom; z += 16) { g.moveTo(0, sz(z) + .5); g.lineTo(canvas.width, sz(z) + .5); }
     g.stroke();
   }
+  overlays();
   if (picking()) {
     layer(info.claims, '--claim', true);
     layer(info.marks, '--mark', false);
@@ -371,6 +447,8 @@ canvas.onpointermove = e => {
     return;
   }
   const [x, z] = at(e);
+  const box = view.getBoundingClientRect();
+  $('under').textContent = under(Math.floor(cx + (e.clientX - box.left - box.width / 2) / scale), Math.floor(cz + (e.clientY - box.top - box.height / 2) / scale));
   $('chunk').textContent = `${x}, ${z}`;
   $('x').textContent = `${x * 16} ～ ${x * 16 + 15}`;
   $('z').textContent = `${z * 16} ～ ${z * 16 + 15}`;
@@ -414,6 +492,7 @@ $('fold').onclick = () => {
   $('fold').setAttribute('aria-label', label);
   $('fold').setAttribute('aria-expanded', !closed);
 };
+for (const kind of Object.keys(KINDS)) $(`show-${kind}`).onchange = later;
 $('move').onclick = () => mode('move');
 $('add').onclick = () => mode('add');
 $('remove').onclick = () => mode('remove');
