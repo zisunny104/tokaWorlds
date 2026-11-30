@@ -192,7 +192,9 @@ final class WebMap implements Listener {
 
     private void gatherLayers() {
         try {
-            layers.update(layerRows("tokaRegions"), layerRows("tokaLand"));
+            layers.update(layerRows("tokaRegions"), layerRows("tokaLand"),
+                    Overlays.read(plugin.getDataFolder().toPath().resolve("overlays"),
+                            (file, reason) -> plugin.getLogger().warning(t("log.web.layersFailed", file + ": " + reason))));
         } catch (RuntimeException failure) {
             plugin.getLogger().warning(t("log.web.layersFailed", String.valueOf(failure.getMessage())));
         }

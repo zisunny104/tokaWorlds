@@ -114,6 +114,7 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
       <li><label class="layer"><input type="checkbox" id="show-facilities" checked><i style="border-color:#ff55ff"></i><span data-t="facilities"></span></label></li>
       <li><label class="layer"><input type="checkbox" id="show-claims"><i style="border-color:#ffff55"></i><span data-t="claims"></span></label></li>
     </ul>
+    <ul id="drawings"></ul>
     <dl><dt data-t="under"></dt><dd id="under">—</dd></dl>
   </section>
   <section>
@@ -346,9 +347,70 @@ function outline(name) {
 const plain = name => (name ?? '').replace(/§./g, '');
 const tint = (kind, row) => kind === 'regions' && /^§[0-9a-f]$/.test(row.color) ? CODES[parseInt(row.color[1], 16)] : KINDS[kind];
 
+/* which drawings are switched off, remembered for this viewer */
+const hidden = new Set();
+try { for (const name of JSON.parse(localStorage.getItem('hidden-drawings')) ?? []) hidden.add(name); } catch (e) {}
+let listed = '';
+
+/** One switch for every drawing the world has. */
+function switches(list) {
+  const names = JSON.stringify(list.map(d => [d.name, d.color]));
+  if (names === listed) return;
+  listed = names;
+  $('drawings').replaceChildren(...list.map(drawing => {
+    const box = Object.assign(document.createElement('input'), {type: 'checkbox', checked: !hidden.has(drawing.name)});
+    box.onchange = () => {
+      if (box.checked) hidden.delete(drawing.name); else hidden.add(drawing.name);
+      try { localStorage.setItem('hidden-drawings', JSON.stringify([...hidden])); } catch (e) {}
+      later();
+    };
+    const swatch = document.createElement('i');
+    swatch.style.borderColor = drawing.color;
+    const label = Object.assign(document.createElement('label'), {className: 'layer'});
+    label.append(box, swatch, Object.assign(document.createElement('span'), {textContent: drawing.name}));
+    const row = document.createElement('li');
+    row.append(label);
+    return row;
+  }));
+}
+
+/** Lines and named points, over everything else; a block's middle is where its line runs. */
+function drawings(list) {
+  const thick = Math.max(2, sx(2) - sx(0));
+  g.lineCap = g.lineJoin = 'round';
+  for (const drawing of list) {
+    if (hidden.has(drawing.name)) continue;
+    g.strokeStyle = drawing.color;
+    g.lineWidth = Math.min(thick, 6);
+    g.beginPath();
+    for (const line of drawing.lines ?? [])
+      line.forEach(([x, z], i) => {
+        g[i ? 'lineTo' : 'moveTo'](sx(x + .5), sz(z + .5));
+        if (line.length === 1) g.lineTo(sx(x + .5), sz(z + .5));
+      });
+    g.stroke();
+    for (const point of drawing.points ?? []) {
+      const x = sx(point.x + .5), y = sz(point.z + .5);
+      g.beginPath();
+      g.arc(x, y, 7, 0, 7);
+      g.fillStyle = drawing.color;
+      g.fill();
+      g.lineWidth = 3;
+      g.strokeStyle = '#000';
+      g.stroke();
+      if (point.name && sx(100) - sx(0) > 20) {
+        g.fillStyle = '#fff';
+        g.strokeText(point.name, x, y - 18);
+        g.fillText(point.name, x, y - 18);
+      }
+    }
+  }
+}
+
 function overlays() {
   const data = outline(world);
   if (!data) return;
+  switches(data.overlays ?? []);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = getComputedStyle(document.body).font;
@@ -379,6 +441,7 @@ function overlays() {
     g.strokeText(label, left + width / 2, top + height / 2);
     g.fillText(label, left + width / 2, top + height / 2);
   }
+  drawings(data.overlays ?? []);
 }
 
 /** A card about everything shown under a block, the smallest first; closed by a press on nothing. */

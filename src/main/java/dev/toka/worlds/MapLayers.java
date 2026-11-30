@@ -8,15 +8,15 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * The outlines drawn over the web map: regions, facilities and claims, with the names and owners the game shows to
- * anyone. Gathered from tokaRegions and tokaLand on the server thread and kept as ready answers, one per world, for
+ * What is drawn over the web map: regions, facilities and claims, with the names and owners the game shows to anyone,
+ * and the layers of {@link Overlays}. Gathered from tokaRegions and tokaLand on the server thread and kept as ready answers, one per world, for
  * the web threads.
  */
 final class MapLayers {
     private volatile Map<String, String> answers = Map.of();
 
     /** @param regions and claims as the plugins' mapLayerJson() answers them */
-    void update(String regions, String claims) {
+    void update(String regions, String claims, String overlays) {
         Map<String, JsonObject> worlds = new HashMap<>();
         for (JsonElement element : JsonParser.parseString(regions).getAsJsonArray()) {
             JsonObject row = element.getAsJsonObject();
@@ -25,6 +25,10 @@ final class MapLayers {
         for (JsonElement element : JsonParser.parseString(claims).getAsJsonArray()) {
             JsonObject row = element.getAsJsonObject();
             of(worlds, row).getAsJsonArray(row.get("kind").getAsString().equals("FACILITY") ? "facilities" : "claims").add(row);
+        }
+        for (JsonElement element : JsonParser.parseString(overlays).getAsJsonArray()) {
+            JsonObject row = element.getAsJsonObject();
+            of(worlds, row).getAsJsonArray("overlays").add(row);
         }
         Map<String, String> built = new HashMap<>();
         worlds.forEach((name, layers) -> built.put(name, layers.toString()));
@@ -37,7 +41,7 @@ final class MapLayers {
 
     private static JsonObject empty() {
         JsonObject layers = new JsonObject();
-        for (String name : new String[]{"regions", "facilities", "claims"}) layers.add(name, new JsonArray());
+        for (String name : new String[]{"regions", "facilities", "claims", "overlays"}) layers.add(name, new JsonArray());
         return layers;
     }
 
