@@ -30,6 +30,7 @@ help:
     - "§e/world marks §7- §bShow worlds in maintenance and their marks"
     - "§e/world regen §7- §bShow progress; regen <world> previews, confirm [seconds] runs"
     - "§e/world web [world] [radius] §7- §bGet a web map link"
+    - "§e/world point list|add|tp|set|note|remove §7- §bPlanning points (also marked on the web map)"
     - "§e/world proposals §7- §bList web proposals; approve <id> accepts and deletes, reject <id> declines"
     - "§e/world restore [backup id] §7- §bList backups, or restore chunks and claims"
     - "§bOther:"
@@ -39,6 +40,16 @@ help:
     - "§e/world reload §bRead the settings and language files again"
 
 msg:
+  point:
+    web: "§aPoint §e#${0}§a added from the web (${1}, ${2}); §e/world point tp ${0}§a to adjust it."
+    none: "§7No points yet."
+    line: "§e#${0} §7${1} §f${2}, ${3}, ${4} §7${5} §f${6}"
+    exact: "exact"
+    rough: "rough"
+    saved: "§aPoint §e#${0}§a set at ${1}, ${2}, ${3}."
+    noted: "§aNote of point §e#${0}§a updated."
+    removed: "§aPoint §e#${0}§a removed."
+    arrived: "§aAt point §e#${0}§a. Stand in the right place and use §e/world point set ${0}§a."
   web:
     link: "§aWeb map picking (valid ${1} minutes, keep it private) code §e${2}§a: §b${0}"
     address: "<server address>"
@@ -119,6 +130,12 @@ msg:
     converted: "§eOld items in your inventory were replaced with their current versions."
 
 err:
+  point:
+    full: "Too many points; remove some first."
+    unknown: "No point #${0}."
+    playerOnly: "Only in game."
+    world: "World ${0} is not loaded."
+    terrain: "No terrain has been made there."
   web:
     disabled: "The web map is off (config web.enabled; restart after changing it)"
     full: "Too many web maps are open; try again later"
@@ -173,6 +190,7 @@ err:
   unknownLink: "Unknown link option"
   reservedName: "'§a${0}§c' is reserved (a keyword of commands such as /tpw); use §a${1}§c or §a${2}"
   usage:
+    point: "Usage: /world point list|add [note]|tp <n>|set <n>|note <n> <text>|remove <n>"
     maintain: "Usage: /world maintain [world] (the console must name a world)"
     regen: "Usage: /world regen <world>|confirm [seconds]|status|pause|resume|cancel"
     approve: "Usage: /world approve <id> [--force], or reject <id>"
@@ -312,6 +330,7 @@ log:
     failed: "The web map could not be started"
     proposalFailed: "Saving a web proposal failed: ${0}"
     layersFailed: "§eMap layers could not be read: ${0}"
+    pointFailed: "§eA web point could not be saved: ${0}"
     drawFailed: "Drawing map chunk ${0} failed: ${1}"
   regen:
     badBackup: "Cannot read chunk backup ${0}"
@@ -442,6 +461,9 @@ web:
   claims: "Claims"
   under: "Under the cursor"
   edit: "Edit"
+  point: "Point"
+  pointRough: "rough"
+  pointSent: "Point marked; adjust it in game with /world point."
   send: "Send for review"
   expired: "This link has expired; get a new one in game"
   refused: "The server refused the request"

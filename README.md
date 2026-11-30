@@ -50,6 +50,8 @@
 
 地圖上可開關三個圖層：區域、設施、領地（tokaRegions、tokaLand 的範圍，約每 30 秒更新）。不顯示擁有者；玩家領地的名稱只有輸入代碼後才顯示。
 
+編輯模式 (輸入代碼後) 可按「定位點」在地圖上點選，自動編號；遊戲內 `/world point tp <編號>` 前往，站到正確位置後 `/world point set <編號>`。另有 `list`、`add [說明]`、`note`、`remove`。定位點只記座標，不公開顯示。
+
 `web.public` 開啟時任何人打開網址就能唯讀瀏覽（看得到大家的建築）。框選需要代碼：管理員用 `/world web [世界] [半徑]` 產生 30 分鐘有效的代碼與連結，在網頁輸入代碼（或直接開連結）後可在該世界框選送出提案。`web.public-url` 留空時連結用伺服器 IP 加 `web.port`（預設 8805，防火牆要開放）。
 
 伺服器用 `/world proposals` 查看提案。`/world approve [編號]`（只有一個提案時可省略）同意後直接備份並刪除整批，不需進入維護；世界裡有玩家時，等全部離開才開始（`/world regen cancel` 取消，重啟後不會自動接續）。含領地的區塊略過，加 `--force` 才連領地刪除。`reject <編號>` 退回。對外開放建議設定 `web.keystore` 使用 HTTPS。像素字型為[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL）。

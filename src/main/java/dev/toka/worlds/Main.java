@@ -128,6 +128,11 @@ public final class Main extends PluginBase implements Listener {
         out.put("regen-world", new CommandParameter[]{word("regen"), world});
         out.put("restore", new CommandParameter[]{word("restore"), CommandParameter.newType("backup_id", true, CommandParamType.STRING)});
         out.put("web", new CommandParameter[]{word("web"), anyWorld, radius});
+        CommandParameter number = CommandParameter.newType("number", CommandParamType.INT);
+        out.put("point-list", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", true, new cn.nukkit.command.data.CommandEnum("WorldPointList", "list"))});
+        out.put("point-add", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", new cn.nukkit.command.data.CommandEnum("WorldPointAdd", "add")), CommandParameter.newType("note", true, CommandParamType.RAWTEXT)});
+        out.put("point-one", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", new cn.nukkit.command.data.CommandEnum("WorldPointOne", "tp", "set", "remove")), number});
+        out.put("point-note", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", new cn.nukkit.command.data.CommandEnum("WorldPointNote", "note")), number, CommandParameter.newType("note", CommandParamType.RAWTEXT)});
         out.put("proposals", new CommandParameter[]{word("proposals")});
         out.put("approve", new CommandParameter[]{word("approve"), CommandParameter.newType("id", true, CommandParamType.INT), force});
         out.put("approve-force", new CommandParameter[]{word("approve"), word("--force")});
@@ -152,7 +157,7 @@ public final class Main extends PluginBase implements Listener {
         if(registered==null)return;
         // Built aside and swapped in whole: the network thread encodes the command list at any moment, and a half-built map would leave enum references dangling.
         var rebuiltParams = new java.util.HashMap<String, cn.nukkit.command.data.CommandParameter[]>();
-        CommandParameter action=CommandParameter.newEnum("action",new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block","maintain","mark","unmark","marks","regen","restore","web","proposals","approve","reject"});
+        CommandParameter action=CommandParameter.newEnum("action",new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block","maintain","mark","unmark","marks","regen","restore","web","proposals","approve","reject","point"});
         rebuiltParams.put("action",new CommandParameter[]{action});
         CommandParameter world=names.length==0?CommandParameter.newType("world",CommandParamType.STRING):CommandParameter.newEnum("world",new cn.nukkit.command.data.CommandEnum("Worlds",names));
         rebuiltParams.put("mount",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"mount"}),world});
@@ -489,6 +494,7 @@ public final class Main extends PluginBase implements Listener {
                 case "marks" -> regen.list(sender);
                 case "regen" -> regen.regen(sender,args);
                 case "restore" -> regen.restore(sender,args);
+                case "point" -> {if(web==null)throw new IllegalStateException(t("err.web.disabled"));web.point(sender,args);}
                 case "web" -> web.open(sender,args);
                 case "proposals","approve","reject" -> regen.review(sender,sub,args);
                 case "reload" -> {reloadConfig();messages.language(getConfig().getString("language","zh-TW"));refreshCommands();sender.sendMessage(t("msg.reloaded"));}

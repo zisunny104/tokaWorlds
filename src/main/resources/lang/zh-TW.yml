@@ -41,6 +41,7 @@ help:
     - "§e/world marks §7- §b查看維護中的世界與標記"
     - "§e/world regen §7- §b看進度；regen <世界> 預覽，confirm [秒] 執行"
     - "§e/world web [世界] [半徑] §7- §b取得網頁地圖連結"
+    - "§e/world point list|add|tp|set|note|remove §7- §b規劃用定位點（網頁編輯模式也可標記）"
     - "§e/world proposals §7- §b查看網頁提案；approve <編號> 同意並刪除，reject <編號> 退回"
     - "§e/world restore [備份編號] §7- §b列出備份，或還原區塊與領地"
     - "§b其他："
@@ -53,6 +54,16 @@ help:
 # msg.<區>.<名>：玩家（或指令執行者）看到的訊息
 # ---------------------------------------------------------------------------
 msg:
+  point:
+    web: "§a已從網頁新增定位點 §e#${0}§a（${1}, ${2}），§e/world point tp ${0}§a 前往微調。"
+    none: "§7目前沒有定位點。"
+    line: "§e#${0} §7${1} §f${2}, ${3}, ${4} §7${5} §f${6}"
+    exact: "精確"
+    rough: "粗略"
+    saved: "§a定位點 §e#${0}§a 已設在 ${1}, ${2}, ${3}。"
+    noted: "§a定位點 §e#${0}§a 的說明已更新。"
+    removed: "§a定位點 §e#${0}§a 已刪除。"
+    arrived: "§a已到定位點 §e#${0}§a。站到正確位置後輸入 §e/world point set ${0}§a。"
   web:
     link: "§a網頁地圖選區（${1} 分鐘內有效，請勿外流）代碼 §e${2}§a：§b${0}"
     address: "<伺服器位址>"
@@ -162,6 +173,12 @@ msg:
 # err.<名>：錯誤／拒絕。這些文字會被包進 err.show 顯示給玩家，所以本身不加顏色
 # ---------------------------------------------------------------------------
 err:
+  point:
+    full: "定位點已滿，請先刪除不用的。"
+    unknown: "沒有定位點 #${0}。"
+    playerOnly: "這個指令要在遊戲內使用。"
+    world: "世界 ${0} 尚未載入。"
+    terrain: "該處地形尚未生成。"
   web:
     disabled: "網頁地圖未啟用（config web.enabled，改完需重新啟動）"
     full: "同時開啟的網頁地圖太多，請稍後再試"
@@ -231,6 +248,7 @@ err:
   # 世界名稱是指令關鍵字。${0}=輸入的名稱 ${1}、${2}=建議的名稱
   reservedName: "「§a${0}§c」是保留字（/tpw 等指令的關鍵字），可改用 §a${1}§c 或 §a${2}"
   usage:
+    point: "用法：/world point list|add [說明]|tp <編號>|set <編號>|note <編號> <說明>|remove <編號>"
     maintain: "用法：/world maintain [世界]（主控台要指定世界）"
     regen: "用法：/world regen <世界>｜confirm [秒]｜status｜pause｜resume｜cancel"
     approve: "用法：/world approve <提案編號> [--force]，或 reject <提案編號>"
@@ -392,6 +410,7 @@ log:
     failed: "網頁地圖啟動失敗"
     proposalFailed: "網頁提案儲存失敗：${0}"
     layersFailed: "§e地圖圖層讀取失敗：${0}"
+    pointFailed: "§e網頁定位點儲存失敗：${0}"
     drawFailed: "地圖區塊 ${0} 繪製失敗：${1}"
   regen:
     badBackup: "讀不到區塊備份 ${0}"
@@ -563,6 +582,9 @@ web:
   claims: "領地"
   under: "游標下"
   edit: "編輯"
+  point: "定位點"
+  pointRough: "粗略"
+  pointSent: "已標記定位點，遊戲內用 /world point 查看與微調。"
   send: "送出審核"
   expired: "連結已失效，請在遊戲內重新取得"
   refused: "伺服器拒絕了這個要求"

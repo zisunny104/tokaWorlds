@@ -60,7 +60,7 @@ final class WebMap implements Listener {
         final Set<String> claims = ConcurrentHashMap.newKeySet();
         final Set<String> marks = ConcurrentHashMap.newKeySet();
         volatile int done;
-        int proposals;
+        int proposals, marked;
         volatile boolean refresh, drawing;
         long refreshed;
 
@@ -108,6 +108,9 @@ final class WebMap implements Listener {
     /** The worlds and the chunk of their spawn, noted by the server thread for the web threads. */
     private volatile Map<String, int[]> worlds = Map.of();
     private final MapLayers layers = new MapLayers();
+    private volatile Points points;
+    /** Points clicked on the web, waiting for the server thread. */
+    private final ConcurrentLinkedQueue<Points.Point> clicked = new ConcurrentLinkedQueue<>();
     /** Wrong codes in the running minute, against guessing. */
     private int wrong;
     private long wrongMinute;
@@ -122,7 +125,7 @@ final class WebMap implements Listener {
 
     private String t(String key, Object... args) { return messages.text(key, args); }
 
-    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "regions", "facilities", "claims", "under", "edit", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing");
+    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing");
 
     /** The page in the current language; its texts are the web.* keys and are put in at every request, so a reload shows. */
     static byte[] localised(String page, Messages messages) {
@@ -166,6 +169,7 @@ final class WebMap implements Listener {
             workers = Executors.newFixedThreadPool(2, r -> { Thread thread = new Thread(r, "tokaWorlds-web"); thread.setDaemon(true); return thread; });
             server.setExecutor(workers);
             server.createContext("/", this::handle);
+            points = new Points(plugin.getDataFolder().toPath().resolve("points.json"));
             cache = new TileCache(TileCache.folder(plugin.getDataFolder().toPath()));
             server.start();
             stopped = false;
@@ -402,6 +406,15 @@ final class WebMap implements Listener {
             session.refresh = false;
             Level level = plugin.getServer().getLevelByName(session.world);
             if (level != null) draw(level, session, true);
+        }
+        for (Points.Point wanted; (wanted = clicked.poll()) != null; ) {
+            try {
+                var added = points.add(wanted.world(), wanted.x(), null, wanted.z(), false, wanted.by(), "");
+                var maker = plugin.getServer().getPlayerExact(wanted.by());
+                if (added != null && maker != null) maker.sendMessage(t("msg.point.web", added.id(), added.x(), added.z()));
+            } catch (Exception failure) {
+                plugin.getLogger().warning(t("log.web.pointFailed", String.valueOf(failure.getMessage())));
+            }
         }
         Proposal next = inbox.poll();
         if (next == null) return;
@@ -646,6 +659,33 @@ final class WebMap implements Listener {
                 send(exchange, 200, "text/plain", new byte[0]);
                 return;
             }
+            if (method.equals("GET") && path.equals("/api/points")) {
+                var found = new JsonArray();
+                for (var point : points.in(session.world)) {
+                    JsonObject row = new JsonObject();
+                    row.addProperty("id", point.id());
+                    row.addProperty("x", point.x());
+                    row.addProperty("z", point.z());
+                    row.addProperty("exact", point.exact());
+                    row.addProperty("note", point.note());
+                    found.add(row);
+                }
+                send(exchange, 200, "application/json", found.toString().getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (method.equals("POST") && path.equals("/api/point")) {
+                int[] at = block(new String(exchange.getRequestBody().readNBytes(32), StandardCharsets.US_ASCII));
+                synchronized (session) {
+                    if (at == null || session.marked >= 50) {
+                        send(exchange, 400, "text/plain", new byte[0]);
+                        return;
+                    }
+                    session.marked++;
+                }
+                clicked.add(new Points.Point(0, session.world, at[0], null, at[1], false, session.owner, ""));
+                send(exchange, 200, "text/plain", new byte[0]);
+                return;
+            }
             if (method.equals("POST") && path.equals("/api/propose")) {
                 byte[] body = exchange.getRequestBody().readNBytes(MAX_BODY + 1);
                 List<String> chunks = body.length > MAX_BODY ? null : parse(session.world, new String(body, StandardCharsets.US_ASCII));
@@ -690,6 +730,85 @@ final class WebMap implements Listener {
             if (at > 0) found.put(part.substring(0, at), part.substring(at + 1));
         }
         return found;
+    }
+
+    /** "x,z" of a block within reason, or null. */
+    static int[] block(String text) {
+        if (!text.matches("-?\\d{1,8},-?\\d{1,8}")) return null;
+        int comma = text.indexOf(',');
+        return new int[]{Integer.parseInt(text.substring(0, comma)), Integer.parseInt(text.substring(comma + 1))};
+    }
+
+    /** /world point list|add [說明]|tp|set|note|remove：規劃用的編號定位點 */
+    void point(CommandSender sender, String[] args) throws Exception {
+        if (points == null) throw new IllegalStateException(t("err.web.disabled"));
+        String action = args.length > 1 ? args[1].toLowerCase(java.util.Locale.ROOT) : "list";
+        if (action.equals("list")) {
+            if (points.all().isEmpty()) sender.sendMessage(t("msg.point.none"));
+            for (var p : points.all()) sender.sendMessage(t("msg.point.line", p.id(), p.world(), p.x(), p.y() == null ? "-" : p.y(), p.z(),
+                    t(p.exact() ? "msg.point.exact" : "msg.point.rough"), p.note()));
+            return;
+        }
+        if (action.equals("add")) {
+            Player player = player(sender);
+            var added = points.add(player.getLevel().getFolderName(), player.getFloorX(), player.getFloorY(), player.getFloorZ(), true,
+                    player.getName(), words(args, 2));
+            if (added == null) throw new IllegalStateException(t("err.point.full"));
+            sender.sendMessage(t("msg.point.saved", added.id(), added.x(), added.y(), added.z()));
+            return;
+        }
+        if (args.length < 3) throw new IllegalArgumentException(t("err.usage.point"));
+        var p = points.get(Integer.parseInt(args[2]));
+        if (p == null) throw new IllegalArgumentException(t("err.point.unknown", args[2]));
+        switch (action) {
+            case "tp" -> teleport(player(sender), p);
+            case "set" -> {
+                Player player = player(sender);
+                var moved = new Points.Point(p.id(), player.getLevel().getFolderName(), player.getFloorX(), player.getFloorY(),
+                        player.getFloorZ(), true, player.getName(), p.note());
+                points.put(moved);
+                sender.sendMessage(t("msg.point.saved", moved.id(), moved.x(), moved.y(), moved.z()));
+            }
+            case "note" -> {
+                points.put(new Points.Point(p.id(), p.world(), p.x(), p.y(), p.z(), p.exact(), p.by(), words(args, 3)));
+                sender.sendMessage(t("msg.point.noted", p.id()));
+            }
+            case "remove" -> {
+                points.remove(p.id());
+                sender.sendMessage(t("msg.point.removed", p.id()));
+            }
+            default -> throw new IllegalArgumentException(t("err.usage.point"));
+        }
+    }
+
+    private Player player(CommandSender sender) {
+        if (sender instanceof Player player) return player;
+        throw new IllegalStateException(t("err.point.playerOnly"));
+    }
+
+    private static String words(String[] args, int from) {
+        String text = args.length > from ? String.join(" ", java.util.Arrays.copyOfRange(args, from, args.length)) : "";
+        return text.length() > 40 ? text.substring(0, 40) : text;
+    }
+
+    /** To the point itself, or for a rough one to the top of the ground there (below a roof such as the nether's). */
+    private void teleport(Player player, Points.Point p) {
+        Level level = plugin.getServer().getLevelByName(p.world());
+        if (level == null) throw new IllegalStateException(t("err.point.world", p.world()));
+        double y;
+        if (p.y() != null) y = p.y();
+        else {
+            BaseFullChunk chunk = level.getChunk(p.x() >> 4, p.z() >> 4, false);
+            if (chunk == null || !chunk.isGenerated()) throw new IllegalStateException(t("err.point.terrain"));
+            int top = chunk.getHighestBlockAt(p.x() & 15, p.z() & 15), bottom = level.getMinBlockY();
+            if (chunk.getBlockId(p.x() & 15, top, p.z() & 15) == Block.BEDROCK) {
+                while (top > bottom && chunk.getBlockId(p.x() & 15, top, p.z() & 15) != 0) top--;
+                while (top > bottom && chunk.getBlockId(p.x() & 15, top, p.z() & 15) == 0) top--;
+            }
+            y = top + 1;
+        }
+        player.teleport(new cn.nukkit.level.Location(p.x() + 0.5, y, p.z() + 0.5, player.yaw, player.pitch, level));
+        player.sendMessage(t("msg.point.arrived", p.id()));
     }
 
     /** "x,z" as two numbers within reason, or null. */

@@ -33,7 +33,7 @@ label{display:block;font-size:13px;color:#ffff55}
 .code{display:flex;gap:6px}
 .code input{text-transform:uppercase}
 .code button{flex:none;padding:4px 10px 6px}
-aside{position:fixed;z-index:1;top:12px;right:12px;width:264px;max-height:calc(100dvh - 24px);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:2px solid #000;box-shadow:inset 2px 2px 0 #ffffff26,6px 6px 0 #00000055}
+aside{position:fixed;z-index:1;top:12px;right:12px;width:264px;max-height:calc(100dvh - 90px);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:2px solid #000;box-shadow:inset 2px 2px 0 #ffffff26,6px 6px 0 #00000055}
 aside.closed>:not(#fold){display:none}
 aside.closed{width:auto}
 section{background:#ffffff12;color:#fff;text-shadow:2px 2px 0 var(--shade);padding:8px 10px;border:2px solid;border-color:#000 #ffffff2e #ffffff2e #000}
@@ -77,6 +77,7 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
   <button id="move" class="pick" aria-pressed="false" data-t="move" hidden></button>
   <button id="add" class="pick" aria-pressed="true" data-t="add" hidden></button>
   <button id="remove" class="pick" aria-pressed="false" data-t="remove" hidden></button>
+  <button id="point" class="pick" aria-pressed="false" data-t="point" hidden></button>
   <button id="clear" class="pick" disabled data-t="clear" hidden></button>
   <button id="refresh" class="pick" data-t="refresh" hidden></button>
   <button id="out" data-a="zoomOut">－</button>
@@ -147,6 +148,8 @@ const KINDS = {regions: '#55ff55', facilities: '#ff55ff', claims: '#ffff55'};
 /* the game's colour codes, for regions that have one */
 const CODES = ['#000000', '#0000aa', '#00aa00', '#00aaaa', '#aa0000', '#aa00aa', '#ffaa00', '#aaaaaa', '#555555', '#5555ff', '#55ff55', '#55ffff', '#ff5555', '#ff55ff', '#ffff55', '#ffffff'];
 const outlines = new Map();
+/* numbered anchor points of the world of the code */
+let anchors = [], anchorsAt = 0, pointing = false, tap = null;
 
 function api(path, options = {}) {
   return fetch(path, {...options, headers: key ? {'X-Key': key} : {}}).then(r => {
@@ -354,6 +357,45 @@ function under(x, z) {
   return names.join('、') || '—';
 }
 
+function anchorsFresh() {
+  if (Date.now() - anchorsAt < 10_000) return;
+  anchorsAt = Date.now();
+  api('/api/points').then(r => r.json()).then(found => { anchors = found; later(); }).catch(() => {});
+}
+
+/** A numbered square on the block: filled once it has been set exactly in game, hollow while rough. */
+function marks() {
+  anchorsFresh();
+  g.font = getComputedStyle(document.body).font;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  for (const p of anchors) {
+    const x = sx(p.x + .5), y = sz(p.z + .5);
+    if (x < -20 || y < -20 || x > canvas.width + 20 || y > canvas.height + 20) continue;
+    g.fillStyle = p.exact ? '#ffffff' : '#000000b0';
+    g.strokeStyle = p.exact ? '#000' : '#fff';
+    g.lineWidth = 2;
+    g.fillRect(x - 11, y - 11, 22, 22);
+    g.strokeRect(x - 11, y - 11, 22, 22);
+    g.fillStyle = p.exact ? '#000' : '#fff';
+    g.fillText(p.id, x, y + 1);
+  }
+}
+
+/** The block under a place of the window. */
+function blockAt(e) {
+  const box = view.getBoundingClientRect();
+  return [Math.floor(cx + (e.clientX - box.left - box.width / 2) / scale), Math.floor(cz + (e.clientY - box.top - box.height / 2) / scale)];
+}
+
+async function mark(e) {
+  try {
+    await api('/api/point', {method: 'POST', body: blockAt(e).join(',')});
+    $('message').textContent = text('pointSent');
+    setTimeout(() => { anchorsAt = 0; later(); }, 1500);
+  } catch (error) { $('message').textContent = error.message; }
+}
+
 function draw() {
   if (canvas.width !== view.clientWidth || canvas.height !== view.clientHeight) {
     canvas.width = view.clientWidth;
@@ -389,6 +431,7 @@ function draw() {
     const preview = new Set(picked);
     dragged().forEach(n => adding ? preview.add(n) : preview.delete(n));
     layer(preview, '--pick', true);
+    marks();
     $('count').textContent = preview.size;
     $('send').disabled = $('clear').disabled = !picked.size;
   }
@@ -426,11 +469,13 @@ canvas.onpointerdown = e => {
   touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (touches.size === 2) {
     // A second finger turns the gesture into zooming; the half-made selection is dropped.
-    from = pan = null;
+    from = pan = tap = null;
     pinch = {...fingers(), scale};
     later();
   } else if (touches.size === 1) {
-    if (!picking() || moving || e.button === 1) { e.preventDefault(); pan = {x: e.clientX, y: e.clientY}; }
+    // In point mode a drag still moves the map; only a press that stays where it was marks.
+    tap = picking() && pointing && e.button === 0 ? {x: e.clientX, y: e.clientY} : null;
+    if (!picking() || moving || pointing || e.button === 1) { e.preventDefault(); pan = {x: e.clientX, y: e.clientY}; }
     else if (e.button === 0) { from = to = at(e); later(); }
   }
 };
@@ -460,6 +505,8 @@ canvas.onpointermove = e => {
   if (from && (to[0] !== x || to[1] !== z)) { to = [x, z]; later(); }
 };
 function release(e, keep) {
+  if (keep && tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 6) mark(e);
+  tap = null;
   touches.delete(e.pointerId);
   if (touches.size < 2) pinch = null;
   pan = null;
@@ -476,8 +523,9 @@ setInterval(() => { if (!document.hidden) later(); }, FRESH);
 
 function mode(value) {
   moving = value === 'move';
-  if (!moving) adding = value === 'add';
-  for (const id of ['move', 'add', 'remove']) $(id).setAttribute('aria-pressed', id === value);
+  pointing = value === 'point';
+  if (!moving && !pointing) adding = value === 'add';
+  for (const id of ['move', 'add', 'remove', 'point']) $(id).setAttribute('aria-pressed', id === value);
   canvas.style.cursor = moving ? 'grab' : 'crosshair';
 }
 function use(code) {
@@ -498,6 +546,7 @@ $('fold').onclick = () => {
   $('fold').setAttribute('aria-expanded', !closed);
 };
 for (const kind of Object.keys(KINDS)) $(`show-${kind}`).onchange = later;
+$('point').onclick = () => mode('point');
 $('move').onclick = () => mode('move');
 $('add').onclick = () => mode('add');
 $('remove').onclick = () => mode('remove');
