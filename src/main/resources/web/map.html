@@ -140,6 +140,9 @@ const view = document.querySelector('main'), touches = new Map();
 /* screen pixels per block; a region is 32×32 chunks, 512 blocks a side */
 const LEVELS = [.125, .25, .5, 1, 2, 3, 4, 6, 8];
 const REGION = 512, MAX_FETCHES = 4, FRESH = 60_000;
+/* region pictures kept in memory, about 1 MB each; those on screen are never dropped */
+const KEPT = 48;
+let frame = 0;
 let key = '', info = null, world = '', scale = 2, cx = 0, cz = 0;
 let from, to, adding = true, moving = false, pan, pinch, fetching = 0, waiting = false;
 const picked = new Set(), regions = new Map();
@@ -218,7 +221,7 @@ async function poll() {
 function region(rx, rz) {
   const name = `${world}/${rx},${rz}`;
   let r = regions.get(name);
-  if (!r) regions.set(name, r = {at: 0, image: null, drawn: new Set(), busy: false});
+  if (!r) regions.set(name, r = {at: 0, image: null, sum: null, used: 0, drawn: new Set(), busy: false});
   if (!r.busy && Date.now() - r.at > FRESH) {
     if (fetching < MAX_FETCHES) fetchRegion(r, world, rx, rz);
     else waiting = true;
@@ -232,7 +235,7 @@ async function fetchRegion(r, of, rx, rz) {
   try {
     const response = await api(`/api/region?world=${encodeURIComponent(of)}&x=${rx}&z=${rz}`);
     if (response.status === 200) read(r, await response.arrayBuffer());
-    else { r.image = null; r.drawn.clear(); }
+    else { r.image = r.sum = null; r.drawn.clear(); }
     r.at = Date.now();
   } catch (error) {
     r.at = Date.now() - FRESH + 5000;
@@ -244,19 +247,46 @@ async function fetchRegion(r, of, rx, rz) {
 
 /** A tile file: a count, then for every tile its place in the region and 16×16 RGB. */
 function read(r, buffer) {
+  const sum = checksum(buffer);
+  /* fetched again but unchanged: keep the picture */
+  if (r.image && r.sum === sum) return;
   const data = new DataView(buffer), bytes = new Uint8Array(buffer);
-  r.image = document.createElement('canvas');
-  r.image.width = r.image.height = REGION;
-  const b = r.image.getContext('2d'), image = b.createImageData(16, 16);
+  const image = new ImageData(REGION, REGION), pixels = image.data;
   r.drawn.clear();
   for (let n = data.getInt32(0), at = 4; n > 0; n--, at += 770) {
     const index = data.getInt16(at);
-    for (let i = 0; i < 256; i++) {
-      for (let c = 0; c < 3; c++) image.data[i * 4 + c] = bytes[at + 2 + i * 3 + c];
-      image.data[i * 4 + 3] = 255;
+    const left = (index & 31) * 16, top = (index >> 5) * 16;
+    for (let i = 0, from = at + 2; i < 256; i++, from += 3) {
+      const to = ((top + (i >> 4)) * REGION + left + (i & 15)) * 4;
+      pixels[to] = bytes[from];
+      pixels[to + 1] = bytes[from + 1];
+      pixels[to + 2] = bytes[from + 2];
+      pixels[to + 3] = 255;
     }
-    b.putImageData(image, (index & 31) * 16, (index >> 5) * 16);
     r.drawn.add(index);
+  }
+  r.image ??= Object.assign(document.createElement('canvas'), {width: REGION, height: REGION});
+  r.image.getContext('2d').putImageData(image, 0, 0);
+  r.sum = sum;
+}
+
+function checksum(buffer) {
+  const words = new Uint32Array(buffer, 0, buffer.byteLength >> 2), bytes = new Uint8Array(buffer, words.length * 4);
+  let sum = buffer.byteLength;
+  for (const word of words) sum = Math.imul(sum ^ word, 16777619);
+  for (const byte of bytes) sum = Math.imul(sum ^ byte, 16777619);
+  return sum;
+}
+
+/** Drops the pictures seen longest ago once more than {@code KEPT} are held; they are fetched again when seen. */
+function forget() {
+  const held = [...regions.values()].filter(r => r.image);
+  if (held.length <= KEPT) return;
+  held.sort((a, b) => a.used - b.used);
+  for (const r of held.slice(0, held.length - KEPT)) {
+    if (r.used === frame || r.busy) continue;
+    r.image = r.sum = null;
+    r.at = 0;
   }
 }
 
@@ -407,15 +437,18 @@ function draw() {
   const right = cx + canvas.width / 2 / scale, bottom = cz + canvas.height / 2 / scale;
   let any = false, pending = false;
   waiting = false;
+  frame++;
   for (let rx = Math.floor(left / REGION); rx <= Math.floor(right / REGION); rx++)
     for (let rz = Math.floor(top / REGION); rz <= Math.floor(bottom / REGION); rz++) {
       const r = region(rx, rz);
       pending ||= r.busy || !r.at;
+      r.used = frame;
       if (!r.image) continue;
       any = true;
       const x = sx(rx * REGION), z = sz(rz * REGION);
       g.drawImage(r.image, x, z, sx((rx + 1) * REGION) - x, sz((rz + 1) * REGION) - z);
     }
+  forget();
   if (scale >= 1) {
     g.strokeStyle = 'rgba(0,0,0,.28)';
     g.lineWidth = 1;
