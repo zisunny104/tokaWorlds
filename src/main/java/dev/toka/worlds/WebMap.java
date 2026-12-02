@@ -104,7 +104,8 @@ final class WebMap implements Listener {
     /** With players online only every this many turns draw. */
     private static final int BUSY_TURNS = 5;
     /** Chunks changed since they were drawn, as world, x, z. */
-    private final java.util.LinkedHashSet<String> stale = new java.util.LinkedHashSet<>();
+    private volatile DirtyQueue stale = new DirtyQueue(200_000);
+    private Path dirtyFile;
     /** The worlds and the chunk of their spawn, noted by the server thread for the web threads. */
     private volatile Map<String, int[]> worlds = Map.of();
     private final MapLayers layers = new MapLayers();
@@ -171,13 +172,16 @@ final class WebMap implements Listener {
             server.createContext("/", this::handle);
             points = new Points(plugin.getDataFolder().toPath().resolve("points.json"));
             cache = new TileCache(TileCache.folder(plugin.getDataFolder().toPath()));
+            stale = new DirtyQueue(config.getInt("web.cache.dirty.max-queue", 200_000));
+            dirtyFile = plugin.getDataFolder().toPath().resolve("dirty-chunks.txt");
+            stale.load(dirtyFile);
             server.start();
             stopped = false;
             plugin.getServer().getPluginManager().registerEvents(this, plugin);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::fill, Math.max(1, config.getInt("web.cache.fill-ticks", 4)));
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::flush, 1200);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::drain, 20);
-            plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::redrawStale, 10);
+            plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::redrawStale, Math.max(1, config.getInt("web.cache.dirty.interval-ticks", 10)));
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::redrawQueued, 10);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::gatherLayers, 600);
             // After the other plugins are up.
@@ -256,6 +260,7 @@ final class WebMap implements Listener {
         if (cache == null) return;
         try {
             cache.flush();
+            if (dirtyFile != null) stale.save(dirtyFile);
         } catch (IOException failure) {
             plugin.getLogger().warning(t("log.web.cacheFailed", failure.getMessage()));
         }
@@ -263,24 +268,49 @@ final class WebMap implements Listener {
 
     /** The tile of a chunk is out of date; it is drawn again the next time it is needed. */
     void forget(String world, int x, int z) {
-        if (cache != null) stale.add(world + "," + x + "," + z);
+        if (cache != null && plugin.getConfig().getBoolean("web.cache.dirty.enabled", true)) stale.add(world, x, z);
     }
 
-    /** Draws a few of the changed chunks again; a chunk that is gone loses its tile. */
+    /** The chunks in the rectangle changed (chunk coordinates, corners in any order); they are drawn again soon. */
+    void forgetArea(String world, int x1, int z1, int x2, int z2) {
+        if (cache != null && plugin.getConfig().getBoolean("web.cache.dirty.enabled", true)) stale.addArea(world, x1, z1, x2, z2);
+    }
+
+    /**
+     * Draws a few of the changed chunks again, oldest first, at a rate set in web.cache.dirty. The old tile is only ever
+     * replaced: a chunk with no terrain (or a world that is not loaded) keeps what it had.
+     */
     private void redrawStale() {
-        var changed = stale.iterator();
-        for (int n = 0; n < 4 && changed.hasNext(); n++) {
-            String[] at = changed.next().split(",");
-            changed.remove();
+        if (!plugin.getConfig().getBoolean("web.cache.dirty.enabled", true)) return;
+        if (stale.takeOverflow()) plugin.getLogger().warning(t("log.web.dirtyFull"));
+        if (stale.size() == 0 || plugin.getServer().getTicksPerSecond() < 18) return;
+        int per = Math.max(1, plugin.getConfig().getInt("web.cache.dirty.per-run", 4));
+        if (!plugin.getServer().getOnlinePlayers().isEmpty()) per = Math.max(1, per / 2);
+        for (String[] at : stale.poll(per)) {
             Level level = plugin.getServer().getLevelByName(at[0]);
+            if (level == null) continue;
             try {
-                int x = Integer.parseInt(at[1]), z = Integer.parseInt(at[2]);
-                if (level == null || tile(level, x, z, true) == null) cache.remove(at[0], x, z);
+                tile(level, Integer.parseInt(at[1]), Integer.parseInt(at[2]), true);
             } catch (Exception failure) {
                 plugin.getLogger().warning(t("log.web.drawFailed", at[1] + "," + at[2], failure.getMessage()));
             }
         }
     }
+
+    /** A chunk unloaded with changes. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void unloading(cn.nukkit.event.level.ChunkUnloadEvent event) {
+        var chunk = event.getChunk();
+        if (chunk instanceof BaseFullChunk full && full.hasChanged() && chunk.getProvider() != null && chunk.getProvider().getLevel() != null)
+            forget(chunk.getProvider().getLevel().getFolderName(), chunk.getX(), chunk.getZ());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void burnt(cn.nukkit.event.block.BlockBurnEvent event) { changed(event.getBlock()); }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void spread(cn.nukkit.event.block.BlockSpreadEvent event) { changed(event.getBlock()); }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void formed(cn.nukkit.event.block.BlockFormEvent event) { changed(event.getBlock()); }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void faded(cn.nukkit.event.block.BlockFadeEvent event) { changed(event.getBlock()); }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void grown(cn.nukkit.event.block.BlockGrowEvent event) { changed(event.getBlock()); }
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void decayed(cn.nukkit.event.block.LeavesDecayEvent event) { changed(event.getBlock()); }
 
     /** A redraw to do: the chunks of one world, nearest first. Old tiles stay until a changed one replaces them. */
     private record RedrawJob(String world, java.util.ArrayDeque<int[]> chunks) {}

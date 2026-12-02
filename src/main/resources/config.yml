@@ -125,3 +125,13 @@ web:
     radius-chunks: 128
     # 每幾個 tick 畫一個區塊。
     fill-ticks: 4
+    # 有變動的區塊自動排隊重畫（放置/破壞方塊、爆炸、火、成長、區塊卸載時有改動，以及其他插件呼叫 markDirty）。只覆蓋舊圖塊，不會清除。
+    # 清單存在 dirty-chunks.txt，重啟後繼續。
+    dirty:
+      enabled: true
+      # 每次處理幾個區塊（有玩家在線時減半）。
+      per-run: 4
+      # 每幾個 tick 處理一次（改完需重新啟動）。
+      interval-ticks: 10
+      # 佇列最多幾個區塊；滿了會丟掉新的並在日誌提醒（可用 /world redraw 補畫）。
+      max-queue: 200000
