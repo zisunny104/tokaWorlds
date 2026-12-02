@@ -178,6 +178,7 @@ final class WebMap implements Listener {
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::flush, 1200);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::drain, 20);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::redrawStale, 10);
+            plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::redrawQueued, 10);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::gatherLayers, 600);
             // After the other plugins are up.
             plugin.getServer().getScheduler().scheduleDelayedTask(plugin, this::gatherLayers, 100);
@@ -281,6 +282,78 @@ final class WebMap implements Listener {
         }
     }
 
+    /** A redraw to do: the chunks of one world, nearest first. Old tiles stay until a changed one replaces them. */
+    private record RedrawJob(String world, java.util.ArrayDeque<int[]> chunks) {}
+
+    private final java.util.ArrayDeque<RedrawJob> redraws = new java.util.ArrayDeque<>();
+    private final ConcurrentLinkedQueue<RedrawJob> scannedRedraws = new ConcurrentLinkedQueue<>();
+    private int redrawTurn;
+
+    /**
+     * Asks for the tiles of a world (no radius) or of the square of chunks around the sender to be drawn again, a few chunks
+     * at a time. The cache is never emptied: a chunk with no terrain keeps its old tile, and a tile is replaced only when
+     * the new picture differs.
+     */
+    void redraw(CommandSender sender, String[] args) throws Exception {
+        if (cache == null) throw new IllegalStateException(t("err.web.disabled"));
+        Level level = args.length > 1 ? plugin.getServer().getLevelByName(args[1]) : sender instanceof Player player ? player.getLevel() : null;
+        if (level == null) throw new IllegalArgumentException(t("err.usage.redraw"));
+        int radius = args.length > 2 ? Integer.parseInt(args[2]) : 0;
+        if (radius < 0 || radius > 512) throw new IllegalArgumentException(t("err.usage.redraw"));
+        String world = level.getFolderName();
+        var center = sender instanceof Player player && player.getLevel() == level ? player : level.getSpawnLocation();
+        int cx = center.getFloorX() >> 4, cz = center.getFloorZ() >> 4;
+        if (radius > 0) {
+            var chunks = new ArrayList<int[]>();
+            for (int x = cx - radius; x <= cx + radius; x++) for (int z = cz - radius; z <= cz + radius; z++) chunks.add(new int[]{x, z});
+            ChunkIndex.order(chunks, cx, cz);
+            redraws.add(new RedrawJob(world, new java.util.ArrayDeque<>(chunks)));
+            sender.sendMessage(t("msg.web.redrawArea", world, chunks.size(), radius));
+        } else {
+            ChunkIndex.Source source = ChunkIndex.of(level);
+            var spawn = level.getSpawnLocation();
+            int sx = spawn.getFloorX() >> 4, sz = spawn.getFloorZ() >> 4;
+            Thread scan = new Thread(() -> {
+                try {
+                    List<int[]> chunks = source.chunks(() -> !stopped);
+                    ChunkIndex.order(chunks, sx, sz);
+                    scannedRedraws.add(new RedrawJob(world, new java.util.ArrayDeque<>(chunks)));
+                } catch (Exception failure) {
+                    plugin.getLogger().warning(t("log.web.drawFailed", world, failure.getMessage()));
+                }
+            }, "tokaWorlds-redraw-scan");
+            scan.setDaemon(true);
+            scan.start();
+            sender.sendMessage(t("msg.web.redrawWorld", world));
+        }
+        plugin.getLogger().info(t("log.web.redraw", world, sender.getName(), radius));
+    }
+
+    /** Works through the queued redraws at a gentle rate; nothing is dropped from the cache. */
+    private void redrawQueued() {
+        RedrawJob found;
+        while ((found = scannedRedraws.poll()) != null) redraws.add(found);
+        if (redraws.isEmpty() || plugin.getServer().getTicksPerSecond() < 18) return;
+        if (!plugin.getServer().getOnlinePlayers().isEmpty() && ++redrawTurn % BUSY_TURNS != 0) return;
+        RedrawJob job = redraws.peek();
+        Level level = plugin.getServer().getLevelByName(job.world());
+        int draws = Math.max(1, plugin.getConfig().getInt("web.chunks-per-tick", 2));
+        for (int n = 0; n < draws && level != null; n++) {
+            int[] at = job.chunks().poll();
+            if (at == null) break;
+            try {
+                tile(level, at[0], at[1], true);
+            } catch (Exception failure) {
+                plugin.getLogger().warning(t("log.web.drawFailed", at[0] + "," + at[1], failure.getMessage()));
+            }
+        }
+        if (level == null || job.chunks().isEmpty()) {
+            redraws.poll();
+            flush();
+            plugin.getLogger().info(t("log.web.redrawDone", job.world()));
+        }
+    }
+
     /** New terrain is drawn without waiting for the next round. */
     @EventHandler(priority = EventPriority.MONITOR)
     public void populated(cn.nukkit.event.level.ChunkPopulateEvent event) {
@@ -307,7 +380,9 @@ final class WebMap implements Listener {
         byte[] drawn = null;
         if (chunk != null && chunk.isGenerated()) {
             drawn = pixels(level, chunk);
-            cache.put(world, x, z, drawn);
+            // A redraw writes only what changed.
+            byte[] old = redraw ? cache.get(world, x, z) : null;
+            if (old == null || !java.util.Arrays.equals(old, drawn)) cache.put(world, x, z, drawn);
         }
         if (!loaded && chunk != null) level.unloadChunk(x, z, true, false);
         return drawn;

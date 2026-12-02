@@ -23,6 +23,8 @@ final class TileCache {
     private static final class Region {
         final Path file;
         final Map<Integer, byte[]> tiles = new HashMap<>();
+        /** Tiles dropped on purpose (the chunk is gone); only these are not kept from the file when it is rewritten. */
+        final java.util.Set<Integer> removed = new java.util.HashSet<>();
         boolean dirty;
 
         Region(Path file) { this.file = file; }
@@ -50,19 +52,7 @@ final class TileCache {
         Region region = regions.get(file);
         if (region != null) return region;
         region = new Region(file);
-        if (Files.exists(file)) {
-            try (DataInputStream in = new DataInputStream(new GZIPInputStream(Files.newInputStream(file)))) {
-                for (int n = in.readInt(); n > 0; n--) {
-                    int index = in.readShort();
-                    byte[] tile = new byte[TILE];
-                    in.readFully(tile);
-                    region.tiles.put(index, tile);
-                }
-            } catch (IOException damaged) {
-                // It is only a cache: a damaged file is drawn again.
-                region.tiles.clear();
-            }
-        }
+        merge(region.tiles, region.removed, file);
         regions.put(file, region);
         while (regions.size() > HELD) {
             var eldest = regions.values().iterator();
@@ -71,6 +61,28 @@ final class TileCache {
             eldest.remove();
         }
         return region;
+    }
+
+    /**
+     * Adds the tiles of a region file to those in memory: what is in memory wins, what is only on disk is kept, except
+     * tiles listed as removed. A missing or damaged file adds nothing (a damaged one is only a cache, drawn again).
+     */
+    static void merge(Map<Integer, byte[]> tiles, java.util.Set<Integer> removed, Path file) {
+        if (!Files.exists(file)) return;
+        var found = new HashMap<Integer, byte[]>();
+        try (DataInputStream in = new DataInputStream(new GZIPInputStream(Files.newInputStream(file)))) {
+            for (int n = in.readInt(); n > 0; n--) {
+                int index = in.readShort();
+                byte[] tile = new byte[TILE];
+                in.readFully(tile);
+                found.put(index, tile);
+            }
+        } catch (IOException damaged) {
+            // keep what was read before the damage
+        }
+        found.forEach((index, tile) -> {
+            if (!removed.contains(index)) tiles.putIfAbsent(index, tile);
+        });
     }
 
     /**
@@ -106,12 +118,15 @@ final class TileCache {
         if (tile.length != TILE) throw new IllegalArgumentException("tile size");
         Region region = region(world, x, z);
         region.tiles.put(index(x, z), tile);
+        region.removed.remove(index(x, z));
         region.dirty = true;
     }
 
     void remove(String world, int x, int z) throws IOException {
         Region region = region(world, x, z);
-        if (region.tiles.remove(index(x, z)) != null) region.dirty = true;
+        region.removed.add(index(x, z));
+        region.tiles.remove(index(x, z));
+        region.dirty = true;
     }
 
     void flush() throws IOException {
@@ -120,6 +135,8 @@ final class TileCache {
 
     private static void write(Region region) throws IOException {
         if (!region.dirty) return;
+        // Whatever the file holds now (another writer, a hand-merged file) is kept unless it was dropped on purpose.
+        merge(region.tiles, region.removed, region.file);
         Files.createDirectories(region.file.getParent());
         Path part = region.file.resolveSibling(region.file.getFileName() + ".part");
         try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(part)))) {
@@ -131,5 +148,6 @@ final class TileCache {
         }
         Files.move(part, region.file, StandardCopyOption.REPLACE_EXISTING);
         region.dirty = false;
+        region.removed.clear();
     }
 }

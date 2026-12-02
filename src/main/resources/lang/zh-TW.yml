@@ -41,6 +41,7 @@ help:
     - "§e/world marks §7- §b查看維護中的世界與標記"
     - "§e/world regen §7- §b看進度；regen <世界> 預覽，confirm [秒] 執行"
     - "§e/world web [世界] [半徑] §7- §b取得網頁地圖連結"
+    - "§e/world redraw [世界] [半徑] §7- §b重繪地圖圖塊並覆蓋舊圖（不清除；不填半徑＝整個世界）"
     - "§e/world point list|add|tp|set|note|remove §7- §b規劃用定位點（網頁編輯模式也可標記）"
     - "§e/world proposals §7- §b查看網頁提案；approve <編號> 同意並刪除，reject <編號> 退回"
     - "§e/world restore [備份編號] §7- §b列出備份，或還原區塊與領地"
@@ -67,6 +68,8 @@ msg:
   web:
     link: "§a網頁地圖選區（${1} 分鐘內有效，請勿外流）代碼 §e${2}§a：§b${0}"
     address: "<伺服器位址>"
+    redrawWorld: "§a世界 §e${0}§a 的地圖將重新繪製並覆蓋舊圖塊，每次少量區塊（不會清除；僅區塊有變動才取代圖塊）。"
+    redrawArea: "§a世界 §e${0}§a：${1} 個區塊（半徑 ${2}）將重新繪製並覆蓋舊圖塊，每次少量（不會清除）。"
   regen:
     entered: "§a世界 ${0} 進入維護：期間新產生的區塊會自動列入重生清單，也可以手動標記。再輸入一次即退出。"
     preview: "§e世界 ${0} 將刪除 ${1} 個區塊（手動 ${2}、維護期間產生 ${3}），會先備份。確認請在 2 分鐘內輸入 /world regen confirm"
@@ -253,6 +256,7 @@ err:
     regen: "用法：/world regen <世界>｜confirm [秒]｜status｜pause｜resume｜cancel"
     approve: "用法：/world approve <提案編號> [--force]，或 reject <提案編號>"
     web: "用法：/world web [世界] [半徑]（主控台要指定世界）"
+    redraw: "用法：/world redraw [世界] [區塊半徑 1～512]（不填半徑＝整個世界；主控台要指定世界）"
     restore: "用法：/world restore <備份編號>"
     block: "用法：/world block 世界 x y z 方塊編號[:資料]（例如 236:13 是綠色混凝土）"
     biome: "用法：/world biome [status｜pause｜resume｜restore 世界]"
@@ -412,6 +416,8 @@ log:
     layersFailed: "§e地圖圖層讀取失敗：${0}"
     pointFailed: "§e網頁定位點儲存失敗：${0}"
     drawFailed: "地圖區塊 ${0} 繪製失敗：${1}"
+    redraw: "${1} 要求重繪世界 ${0} 的地圖（半徑 ${2}，0＝整個世界）；舊圖塊保留"
+    redrawDone: "世界 ${0} 的地圖重繪完成"
   regen:
     badBackup: "讀不到區塊備份 ${0}"
     pruned: "已清理 ${0} 份過期的區塊備份：${1}"

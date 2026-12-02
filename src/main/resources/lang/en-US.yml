@@ -30,6 +30,7 @@ help:
     - "§e/world marks §7- §bShow worlds in maintenance and their marks"
     - "§e/world regen §7- §bShow progress; regen <world> previews, confirm [seconds] runs"
     - "§e/world web [world] [radius] §7- §bGet a web map link"
+    - "§e/world redraw [world] [radius] §7- §bRedraw map tiles over the old ones without wiping (no radius = whole world)"
     - "§e/world point list|add|tp|set|note|remove §7- §bPlanning points (also marked on the web map)"
     - "§e/world proposals §7- §bList web proposals; approve <id> accepts and deletes, reject <id> declines"
     - "§e/world restore [backup id] §7- §bList backups, or restore chunks and claims"
@@ -53,6 +54,8 @@ msg:
   web:
     link: "§aWeb map picking (valid ${1} minutes, keep it private) code §e${2}§a: §b${0}"
     address: "<server address>"
+    redrawWorld: "§aMap of world §e${0}§a will be redrawn over the old tiles, a few chunks at a time (nothing is wiped; tiles are replaced only where the chunk changed)."
+    redrawArea: "§aMap of world §e${0}§a: ${1} chunks (radius ${2}) will be redrawn over the old tiles, a few at a time (nothing is wiped)."
   regen:
     entered: "§aWorld ${0} is in maintenance: chunks generated now are listed for regeneration, and you can mark chunks by hand. Run the command again to leave."
     preview: "§eWorld ${0}: ${1} chunks will be deleted (${2} marked by hand, ${3} generated during maintenance) after a backup. Run /world regen confirm within 2 minutes."
@@ -195,6 +198,7 @@ err:
     regen: "Usage: /world regen <world>|confirm [seconds]|status|pause|resume|cancel"
     approve: "Usage: /world approve <id> [--force], or reject <id>"
     web: "Usage: /world web [world] [radius] (the console must name a world)"
+    redraw: "Usage: /world redraw [world] [radius in chunks 1-512] (no radius = whole world; the console must name a world)"
     restore: "Usage: /world restore <backup id>"
     block: "Usage: /world block world x y z id[:data] (236:13 is green concrete)"
     biome: "Usage: /world biome [status|pause|resume|restore world]"
@@ -332,6 +336,8 @@ log:
     layersFailed: "§eMap layers could not be read: ${0}"
     pointFailed: "§eA web point could not be saved: ${0}"
     drawFailed: "Drawing map chunk ${0} failed: ${1}"
+    redraw: "Map redraw of ${0} requested by ${1} (radius ${2}, 0 = whole world); old tiles are kept"
+    redrawDone: "Map redraw of ${0} finished"
   regen:
     badBackup: "Cannot read chunk backup ${0}"
     pruned: "Removed ${0} expired chunk backups: ${1}"
