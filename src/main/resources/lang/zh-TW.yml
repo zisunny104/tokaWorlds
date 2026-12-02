@@ -589,6 +589,7 @@ web:
   legendMark: "已標記"
   layers: "圖層"
   regions: "區域"
+  players: "線上玩家"
   facilities: "設施"
   claims: "領地"
   under: "游標下"

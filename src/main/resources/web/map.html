@@ -113,6 +113,7 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
       <li><label class="layer"><input type="checkbox" id="show-regions" checked><i style="border-color:#55ff55"></i><span data-t="regions"></span></label></li>
       <li><label class="layer"><input type="checkbox" id="show-facilities" checked><i style="border-color:#ff55ff"></i><span data-t="facilities"></span></label></li>
       <li><label class="layer"><input type="checkbox" id="show-claims"><i style="border-color:#ffff55"></i><span data-t="claims"></span></label></li>
+      <li id="players-row" hidden><label class="layer"><input type="checkbox" id="show-players" checked><i style="border-color:#55ffff"></i><span data-t="players"></span></label></li>
     </ul>
     <ul id="drawings"></ul>
     <dl><dt data-t="under"></dt><dd id="under">—</dd></dl>
@@ -428,6 +429,36 @@ function drawings(list) {
   }
 }
 
+/* online players of the world, refreshed every few seconds while the layer is on */
+let roster = [], rosterAt = 0, rosterWorld = '';
+function players() {
+  $('players-row').hidden = !info?.players;
+  if (!info?.players || !$('show-players').checked) return;
+  if (Date.now() - rosterAt > 4000 || rosterWorld !== world) {
+    rosterAt = Date.now();
+    const asked = world;
+    api(`/api/players?world=${encodeURIComponent(asked)}`).then(r => r.json()).then(found => { roster = found; rosterWorld = asked; later(); }).catch(() => {});
+  }
+  if (rosterWorld !== world) return;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = getComputedStyle(document.body).font;
+  g.lineWidth = 3;
+  for (const p of roster) {
+    const x = sx(p.x + .5), y = sz(p.z + .5);
+    if (x < -50 || y < -50 || x > canvas.width + 50 || y > canvas.height + 50) continue;
+    g.beginPath();
+    g.arc(x, y, 6, 0, 7);
+    g.fillStyle = '#55ffff';
+    g.fill();
+    g.strokeStyle = '#000';
+    g.stroke();
+    g.fillStyle = '#fff';
+    g.strokeText(p.name, x, y - 16);
+    g.fillText(p.name, x, y - 16);
+  }
+}
+
 function overlays() {
   const data = outline(world);
   if (!data) return;
@@ -577,6 +608,7 @@ function draw() {
     g.stroke();
   }
   overlays();
+  players();
   if (picking()) {
     layer(info.claims, '--claim', true);
     layer(info.marks, '--mark', false);
@@ -677,6 +709,7 @@ canvas.onpointercancel = e => release(e, false);
 addEventListener('resize', later);
 /* what has been drawn since is fetched while the page stays open */
 setInterval(() => { if (!document.hidden) later(); }, FRESH);
+setInterval(() => { if (!document.hidden && info?.players && $('show-players').checked) later(); }, 4000);
 
 function mode(value) {
   moving = value === 'move';
@@ -703,6 +736,7 @@ $('fold').onclick = () => {
   $('fold').setAttribute('aria-expanded', !closed);
 };
 for (const kind of Object.keys(KINDS)) $(`show-${kind}`).onchange = later;
+$('show-players').onchange = later;
 $('point').onclick = () => mode('point');
 $('move').onclick = () => mode('move');
 $('add').onclick = () => mode('add');

@@ -468,6 +468,7 @@ web:
   legendMark: "Marked"
   layers: "Layers"
   regions: "Regions"
+  players: "Online players"
   facilities: "Facilities"
   claims: "Claims"
   under: "Under the cursor"

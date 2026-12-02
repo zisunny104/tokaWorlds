@@ -117,6 +117,11 @@ web:
     url: "https://github.com/TakWolf/fusion-pixel-font/releases/download/2026.11.10/fusion-pixel-font-12px-proportional-otf.woff2-v2026.11.10.zip"
     sha256: "4a0bab32ebb6ca0525f87024f3adbacf409a74b0fc8373d5345c93b1b7cbb075"
     entry: "zh_hant.otf.woff2"
+  # 「線上玩家」圖層：在地圖上標出各世界線上玩家的位置與名稱（旁觀模式的玩家不顯示）；網頁每幾秒更新一次。
+  players:
+    enabled: true
+    # 伺服器每幾個 tick 更新一次玩家位置（至少 10）。
+    interval-ticks: 40
   # 畫地圖時每個 tick 處理幾個區塊。
   chunks-per-tick: 2
   # 畫好的地圖存在 map-cache2/。會把已載入世界已產生的區塊全部畫完（出生點往外），有玩家在線時放慢五倍。

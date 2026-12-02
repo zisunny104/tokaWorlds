@@ -126,7 +126,7 @@ final class WebMap implements Listener {
 
     private String t(String key, Object... args) { return messages.text(key, args); }
 
-    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
+    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
 
     /** The page in the current language; its texts are the web.* keys and are put in at every request, so a reload shows. */
     static byte[] localised(String page, Messages messages) {
@@ -184,6 +184,7 @@ final class WebMap implements Listener {
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::redrawStale, Math.max(1, config.getInt("web.cache.dirty.interval-ticks", 10)));
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::redrawQueued, 10);
             plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::gatherLayers, 600);
+            plugin.getServer().getScheduler().scheduleRepeatingTask(plugin, this::gatherPlayers, Math.max(10, config.getInt("web.players.interval-ticks", 40)));
             // After the other plugins are up.
             plugin.getServer().getScheduler().scheduleDelayedTask(plugin, this::gatherLayers, 100);
             noteWorlds();
@@ -193,6 +194,30 @@ final class WebMap implements Listener {
             plugin.getLogger().error(t("log.web.failed"), failure);
             stop();
         }
+    }
+
+    /** Online players by world, as ready JSON for the web threads; spectators are left out. */
+    private volatile Map<String, String> playerRows = Map.of();
+
+    private boolean showPlayers() { return plugin.getConfig().getBoolean("web.players.enabled", true); }
+
+    private void gatherPlayers() {
+        if (!showPlayers()) {
+            if (!playerRows.isEmpty()) playerRows = Map.of();
+            return;
+        }
+        var byWorld = new java.util.HashMap<String, JsonArray>();
+        for (Player player : plugin.getServer().getOnlinePlayers().values()) {
+            if (!player.isOnline() || player.isSpectator() || player.getLevel() == null) continue;
+            JsonObject row = new JsonObject();
+            row.addProperty("name", player.getName());
+            row.addProperty("x", player.getFloorX());
+            row.addProperty("z", player.getFloorZ());
+            byWorld.computeIfAbsent(player.getLevel().getFolderName(), k -> new JsonArray()).add(row);
+        }
+        var built = new java.util.HashMap<String, String>();
+        byWorld.forEach((name, rows) -> built.put(name, rows.toString()));
+        playerRows = built;
     }
 
     private void gatherLayers() {
@@ -712,6 +737,7 @@ final class WebMap implements Listener {
                     if (open || name.equals(own.world)) list.add(name, pair(spawn[0], spawn[1]));
                 });
                 info.add("worlds", list);
+                info.addProperty("players", showPlayers());
                 if (session != null) {
                     info.addProperty("world", session.world);
                     info.add("center", pair(session.minX + session.size / 2, session.minZ + session.size / 2));
@@ -746,6 +772,15 @@ final class WebMap implements Listener {
                     return;
                 }
                 send(exchange, 200, "application/json", layers.json(world).getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (method.equals("GET") && path.equals("/api/players")) {
+                String world = query(exchange.getRequestURI().getQuery()).get("world");
+                if (world == null || !worlds.containsKey(world) || !open && !world.equals(session.world)) {
+                    send(exchange, 400, "text/plain", new byte[0]);
+                    return;
+                }
+                send(exchange, 200, "application/json", playerRows.getOrDefault(world, "[]").getBytes(StandardCharsets.UTF_8));
                 return;
             }
             if (session == null) {
