@@ -270,7 +270,7 @@ async function load(first) {
 /** Shows a world, centred on a chunk when one is given. */
 function go(name, chunk) {
   if (name !== world) { world = name; picked.clear(); $('detail').hidden = true; loadRanges(); }
-  if (chunk) { cx = chunk[0] * 16 + 8; cz = chunk[1] * 16 + 8; }
+  if (chunk) { cx = chunk[0] * 16 + 8; cz = chunk[1] * 16 + 8; lastMove = Date.now(); }
   $('world').value = world;
   state();
   draw();
@@ -297,7 +297,7 @@ async function poll() {
   }
   state();
   if (info.drawing) return setTimeout(poll, 2000);
-  regions.forEach(r => r.at = 0);
+  regions.forEach(expire);
   draw();
 }
 
@@ -371,33 +371,82 @@ function readHeights(h, buffer) {
 
 /* zoomed out a region comes smaller: level L averages 2^L blocks into a pixel (1..3), 0 is the full picture */
 const lodFor = () => scale >= 1 ? 0 : Math.min(3, Math.round(-Math.log2(scale)));
+/*tiles:pure*/
+/* what a region needs: 'new' (no picture yet, or one that must be fetched again), 'stale' (has a picture that is old: only asked whether it changed), '' (nothing) */
+const tileState = (r, now, lasts) => {
+  if (r.busy || r.retry > now) return '';
+  if (!r.at || r.need) return 'new';
+  return now - r.at > lasts ? 'stale' : '';
+};
+/* the stamps the server answered: the same stamp renews the picture, another one marks it to be fetched; how many changed */
+function applyStamps(items, answer, now) {
+  let changed = 0;
+  for (const w of items) {
+    const stamp = answer[`${w.rx},${w.rz}`];
+    if (stamp === undefined) continue;
+    if (stamp === (w.r.stamp ?? '')) { w.r.at = now; w.r.need = false; } else { w.r.need = true; changed++; }
+  }
+  return changed;
+}
+/* made old on purpose: a picture held is then only checked for a new version, one never held is asked for */
+const expire = r => { r.at = r.image ? 1 : 0; };
+/*tiles:end*/
 function region(rx, rz, lod = lodFor()) {
   const name = `${world}/${rx},${rz}@${lod}`;
   let r = regions.get(name);
-  if (!r) regions.set(name, r = {at: 0, empty: false, image: null, sum: null, used: 0, drawn: new Set(), busy: false, lod});
-  if (!r.busy && Date.now() - r.at > lasts(r)) want.push({r, rx, rz});
+  if (!r) regions.set(name, r = {at: 0, empty: false, image: null, sum: null, stamp: null, need: false, retry: 0, used: 0, drawn: new Set(), busy: false, lod});
+  const state = tileState(r, Date.now(), lasts(r));
+  if (state === 'new') want.push({r, rx, rz});
+  else if (state === 'stale') old.push({r, rx, rz});
   return r;
 }
 
 /* regions that need a picture, found while drawing; they are asked for together, a few requests instead of one each */
-let want = [];
+let want = [], old = [], checking = false, lastMove = 0, stampsOk = true;
 /* how many regions one request may carry, by level: the smaller the picture the more of them fit */
 const BATCH = [3, 8, 24, 64];
 const unzip = bytes => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+const nearer = (a, b) => Math.hypot(a.rx * REGION + 256 - cx, a.rz * REGION + 256 - cz) - Math.hypot(b.rx * REGION + 256 - cx, b.rz * REGION + 256 - cz);
 
+/* pictures never seen come first, nearest the middle first; pictures already held are only checked (one small request for their versions)
+   when nothing is missing, nothing is in flight and the map has been still for a moment */
 function ask() {
-  const list = want;
+  const list = want, aged = old;
   want = [];
-  if (!list.length) return;
-  list.sort((a, b) => Math.hypot(a.rx * REGION + 256 - cx, a.rz * REGION + 256 - cz) - Math.hypot(b.rx * REGION + 256 - cx, b.rz * REGION + 256 - cz));
-  while (list.length && fetching < MAX_FETCHES && mayFetch()) {
-    const batch = list.splice(0, BATCH[list[0].r.lod]);
-    /* only regions of one level go together */
-    const lod = batch[0].r.lod, mixed = batch.filter(w => w.r.lod !== lod);
-    if (mixed.length) { list.unshift(...mixed); batch.splice(0, batch.length, ...batch.filter(w => w.r.lod === lod)); }
-    fetchBatch(batch, world, lod);
+  old = [];
+  if (list.length) {
+    list.sort(nearer);
+    while (list.length && fetching < MAX_FETCHES && mayFetch()) {
+      const lod = list[0].r.lod, batch = list.filter(w => w.r.lod === lod).slice(0, BATCH[lod]);
+      for (const w of batch) list.splice(list.indexOf(w), 1);
+      fetchBatch(batch, world, lod);
+    }
+    if (list.length) waiting = true;
+    return;
   }
-  if (list.length) waiting = true;
+  if (!aged.length || checking || fetching || Date.now() - lastMove < 1500 || !mayFetch()) return;
+  aged.sort(nearer);
+  const lod = aged[0].r.lod;
+  checkStale(aged.filter(w => w.r.lod === lod).slice(0, RegionBatchMax), world, lod);
+}
+const RegionBatchMax = 64;
+
+/** Asks the versions of pictures held; the ones that changed are fetched by the next draw, the rest are renewed. */
+async function checkStale(items, of, lod) {
+  checking = true;
+  fetching++;
+  try {
+    const answer = await (await api(`/api/stamps?world=${encodeURIComponent(of)}&r=${items.map(w => `${w.rx},${w.rz}`).join(';')}`)).json();
+    applyStamps(items, answer, Date.now());
+  } catch (error) {
+    if (error.status === 429) held = Date.now() + BACK_OFF;
+    /* a server without this question: pictures are fetched again as before */
+    else if (error.status === 400 || error.status === 404) { stampsOk = false; items.forEach(w => w.r.need = true); }
+    else items.forEach(w => w.r.retry = Date.now() + 5000);
+  }
+  fetching--;
+  checking = false;
+  later();
 }
 
 async function fetchBatch(items, of, lod) {
@@ -407,16 +456,19 @@ async function fetchBatch(items, of, lod) {
   const done = new Set();
   try {
     const response = await api(`/api/regions?world=${encodeURIComponent(of)}&lod=${lod}&r=${items.map(w => `${w.rx},${w.rz}`).join(';')}`);
-    const buffer = await response.arrayBuffer(), view = new DataView(buffer), bytes = new Uint8Array(buffer);
+    const buffer = await response.arrayBuffer(), view = new DataView(buffer), bytes = new Uint8Array(buffer), decoder = new TextDecoder();
     for (let n = view.getInt32(0), at = 4; n > 0; n--) {
-      const r = byPlace.get(`${view.getInt32(at)},${view.getInt32(at + 4)}`), size = view.getInt32(at + 8);
-      at += 12;
+      const r = byPlace.get(`${view.getInt32(at)},${view.getInt32(at + 4)}`), size = view.getInt32(at + 8), stampSize = view.getInt16(at + 12);
+      const stamp = decoder.decode(bytes.subarray(at + 14, at + 14 + stampSize));
+      at += 14 + stampSize;
       if (r) {
         done.add(r);
         if (size > 0) read(r, await unzip(bytes.subarray(at, at + size)));
         /* no file can be a moment while the server swaps it: keep what is shown, ask again later */
         else if (!r.image) r.drawn.clear();
         r.empty = size < 0 && !r.image;
+        r.stamp = stamp;
+        r.need = false;
         r.at = Date.now();
       }
       if (size > 0) at += size;
@@ -425,7 +477,7 @@ async function fetchBatch(items, of, lod) {
     if (error.status === 429) held = Date.now() + BACK_OFF;
   }
   for (const r of byPlace.values()) {
-    if (!done.has(r)) r.at = Date.now() - lasts(r) + 5000;
+    if (!done.has(r)) { r.need = true; r.retry = Date.now() + 5000; }
     r.busy = false;
   }
   fetching--;
@@ -1363,6 +1415,7 @@ function draw() {
   let any = false, pending = false;
   waiting = false;
   want = [];
+  old = [];
   frame++;
   visible = (Math.floor(right / REGION) - Math.floor(left / REGION) + 1) * (Math.floor(bottom / REGION) - Math.floor(top / REGION) + 1);
   for (let rx = Math.floor(left / REGION); rx <= Math.floor(right / REGION); rx++)
@@ -1426,6 +1479,7 @@ function at(event) {
 function zoom(next, x = innerWidth / 2, y = innerHeight / 2) {
   next = Math.max(LEVELS[0], Math.min(LEVELS[LEVELS.length - 1], next));
   if (next === scale) return;
+  lastMove = Date.now();
   const dx = x - innerWidth / 2, dy = y - innerHeight / 2;
   cx += dx / scale - dx / next;
   cz += dy / scale - dy / next;
@@ -1433,7 +1487,7 @@ function zoom(next, x = innerWidth / 2, y = innerHeight / 2) {
   later();
 }
 const step = (direction, x, y) => zoom(direction > 0 ? LEVELS.find(l => l > scale) ?? scale : [...LEVELS].reverse().find(l => l < scale) ?? scale, x, y);
-const shift = (dx, dy) => { cx += dx / scale; cz += dy / scale; later(); };
+const shift = (dx, dy) => { cx += dx / scale; cz += dy / scale; lastMove = Date.now(); later(); };
 
 view.addEventListener('wheel', e => { e.preventDefault(); step(e.deltaY < 0 ? 1 : -1, e.clientX, e.clientY); }, {passive: false});
 
@@ -1783,7 +1837,7 @@ function watchRedraw(tries) {
   setTimeout(async () => {
     let queued = 0;
     try { queued = (await (await api('/api/info')).json()).queued ?? 0; } catch (error) { return; }
-    regions.forEach(r => r.at = 0);
+    regions.forEach(expire);
     later();
     if (queued > 0 && tries < 120) watchRedraw(tries + 1);
     else say(text('refreshDone'));

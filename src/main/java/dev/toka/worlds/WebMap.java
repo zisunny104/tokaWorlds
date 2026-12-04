@@ -141,7 +141,7 @@ final class WebMap implements Listener {
     private int wrong;
     private long wrongMinute;
     private static final String CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    private static final int CODE_LENGTH = 8, WRONG_LIMIT = 30, BATCH_MAX = 64;
+    private static final int CODE_LENGTH = 8, WRONG_LIMIT = 30;
 
     WebMap(Main plugin, Regen regen, Messages messages) {
         this.plugin = plugin;
@@ -1005,42 +1005,45 @@ final class WebMap implements Listener {
             // Many regions in one answer, so a map zoomed far out asks a few times instead of a few hundred.
             if (method.equals("GET") && path.equals("/api/regions")) {
                 var query = query(exchange.getRequestURI().getQuery());
-                String world = query.get("world"), list = query.get("r");
+                String world = query.get("world");
                 int lod = TileLod.level(query.get("lod"));
-                if (world == null || list == null || lod < 0 || !worlds.containsKey(world) || !open && !session.admin && !world.equals(session.world)) {
+                int[][] places = RegionBatch.places(query.get("r"));
+                if (world == null || places == null || lod < 0 || !worlds.containsKey(world) || !open && !session.admin && !world.equals(session.world)) {
                     send(exchange, 400, "text/plain", new byte[0]);
                     return;
                 }
-                String[] asked = list.split(";");
-                if (asked.length == 0 || asked.length > BATCH_MAX) {
-                    send(exchange, 400, "text/plain", new byte[0]);
-                    return;
-                }
-                int[][] places = new int[asked.length][];
-                String[] stamps = new String[asked.length];
+                String[] stamps = new String[places.length];
                 StringBuilder version = new StringBuilder();
-                for (int i = 0; i < asked.length; i++) {
-                    places[i] = chunk(asked[i]);
-                    if (places[i] == null) {
-                        send(exchange, 400, "text/plain", new byte[0]);
-                        return;
-                    }
+                for (int i = 0; i < places.length; i++) {
                     stamps[i] = cache.stamp(world, places[i][0], places[i][1]);
                     version.append(stamps[i]).append(';');
                 }
-                if (notModified(exchange, Integer.toHexString(version.toString().hashCode()) + "-b" + lod + "-" + asked.length)) return;
-                var out = new java.io.ByteArrayOutputStream();
-                var data = new java.io.DataOutputStream(out);
-                data.writeInt(asked.length);
-                for (int i = 0; i < asked.length; i++) {
+                if (notModified(exchange, Integer.toHexString(version.toString().hashCode()) + "-b" + lod + "-" + places.length)) return;
+                var entries = new ArrayList<RegionBatch.Entry>();
+                for (int i = 0; i < places.length; i++) {
                     byte[] body = stamps[i] == null ? null : lod > 0 ? lods.get(cache, world, places[i][0], places[i][1], lod, stamps[i]) : cache.stored(world, places[i][0], places[i][1]);
-                    data.writeInt(places[i][0]);
-                    data.writeInt(places[i][1]);
-                    data.writeInt(body == null ? -1 : body.length);
-                    if (body != null) data.write(body);
+                    entries.add(new RegionBatch.Entry(places[i][0], places[i][1], stamps[i], body));
                 }
                 // Every body is gzip already; the whole is sent as it is and the page unpacks each one.
-                send(exchange, 200, "application/octet-stream", out.toByteArray());
+                send(exchange, 200, "application/octet-stream", RegionBatch.frame(entries));
+                return;
+            }
+            // Only the versions: a page that holds pictures asks whether they changed, and fetches only those that did.
+            if (method.equals("GET") && path.equals("/api/stamps")) {
+                var query = query(exchange.getRequestURI().getQuery());
+                String world = query.get("world");
+                int[][] places = RegionBatch.places(query.get("r"));
+                if (world == null || places == null || !worlds.containsKey(world) || !open && !session.admin && !world.equals(session.world)) {
+                    send(exchange, 400, "text/plain", new byte[0]);
+                    return;
+                }
+                JsonObject found = new JsonObject();
+                for (int[] at : places) {
+                    String stamp = cache.stamp(world, at[0], at[1]);
+                    found.addProperty(at[0] + "," + at[1], stamp == null ? "" : stamp);
+                }
+                headers.set("Cache-Control", "no-store");
+                send(exchange, 200, "application/json", found.toString().getBytes(StandardCharsets.UTF_8));
                 return;
             }
             if (method.equals("GET") && path.equals("/api/layers")) {
