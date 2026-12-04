@@ -61,15 +61,19 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
 #detail button{float:right;min-width:32px;padding:0 8px 4px}
 /* road editing: one slim bar; the chunk tools and the side panel step aside so the map stays in view */
 .roadbar{left:50%;bottom:62px;transform:translateX(-50%);width:min(760px,calc(100% - 24px));padding:5px 8px;display:flex;flex-direction:column;gap:4px;text-shadow:2px 2px 0 var(--shade);font-size:13px}
-.rangebar{left:50%;top:64px;transform:translateX(-50%);max-width:calc(100% - 24px);padding:6px 10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;font-size:14px;text-shadow:2px 2px 0 var(--shade)}
-.rangebar .rangetext{display:flex;flex-wrap:wrap;gap:2px 14px}
-.rangebar #rangeBlocks{color:#ff9d9d;font-weight:bold}
-.rangebar .row{display:flex;gap:6px}
-.rangebar button{min-height:40px;min-width:64px;padding:3px 10px 5px}
-@media (max-width:720px){.rangebar{top:56px;font-size:13px}.rangebar .rangetext{flex-direction:column}}
-.helpsheet{left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:10px 14px;font-size:14px;text-shadow:2px 2px 0 var(--shade)}
-.helpsheet h2{margin:0 0 6px;font-size:16px;color:#ffff55}
-.helpsheet p{margin:0 0 6px}
+.rangebar{left:50%;top:64px;transform:translateX(-50%);width:min(640px,calc(100% - 24px));max-height:calc(100dvh - 150px);overflow:auto;padding:6px 10px;display:flex;flex-direction:column;gap:6px;font-size:13px;text-shadow:2px 2px 0 var(--shade)}
+.rangebar .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.rangebar button{min-height:36px;min-width:56px;padding:2px 10px 4px}
+.rangebar select,.rangebar input{width:auto;min-height:32px;padding:2px 6px}
+.rangebar input{width:64px}
+.rrow{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:3px 4px;border:2px solid transparent;cursor:pointer}
+.rrow.on{border-color:#fff;background:#ffffff1a}
+.rrow .chip{flex:none;min-width:24px;text-align:center;color:#000;font-weight:bold;padding:0 4px;text-shadow:none}
+.rrow .nums{flex:1 1 220px;word-break:break-all}
+.rrow button{min-width:36px}
+#rangeWarn{color:#ffaa00}
+#rangeWarn:empty{display:none}
+@media (max-width:720px){.rangebar{top:56px}}
 .roadbar .row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .roadbar button{min-height:40px;min-width:44px;padding:3px 8px 5px}
 .roadbar .layer{font-size:13px}
@@ -121,9 +125,15 @@ body.roading header{display:none}
   <button id="out" data-a="zoomOut">－</button>
   <button id="in" data-a="zoomIn">＋</button>
 </nav>
-<section class="float rangebar" id="rangeBar" hidden aria-live="polite">
-  <div class="rangetext"><div id="rangeWorld"></div><div id="rangeBlocks"></div><div id="rangeChunks"></div><div id="rangeSize"></div></div>
-  <div class="row"><button id="rangeCopy" class="primary" data-t="copy"></button><button id="rangeClear" data-t="rangeClear"></button></div>
+<section class="float rangebar" id="rangeBar" hidden>
+  <div id="rangeList"></div>
+  <div id="rangeWarn"></div>
+  <div class="row">
+    <button id="rangeAdd" data-t="rangeAdd"></button>
+    <select id="rangeAll" data-a="rangeAll"></select>
+    <button id="rangeCopy" class="primary" data-t="copyAll"></button>
+    <button id="rangeClear" data-t="rangeClear"></button>
+  </div>
 </section>
 <section class="float helpsheet" id="help" hidden role="dialog" aria-labelledby="helpTitle">
   <h2 id="helpTitle" data-t="help"></h2>
@@ -200,7 +210,8 @@ let frame = 0, visible = 0;
 let key = '', info = null, world = '', scale = 2, cx = 0, cz = 0;
 let from, to, adding = true, moving = true, pan, pinch, fetching = 0, waiting = false;
 const TODO = '#ffd500'; // the colour of the layer of roads still to pave; only those are cut or merged
-let ranging = false, area = null, areaFrom = null, boxing = false, plan = null, guide = null, roadMode = false, chosen = null, grab = null;
+/* the boxes of the range tool, by world: each {rect: [x1, z1, x2, z2] in blocks, action, y}; the one in hand is ranges[sel], and area is its rect */
+let ranges = [], sel = -1, addMore = false, ranging = false, area = null, areaFrom = null, boxing = false, plan = null, guide = null, roadMode = false, chosen = null, grab = null;
 /* what the page remembers between visits: where the map was, and the choices of road editing */
 const remembered = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch (e) { return fallback; } };
 const remember = (name, value) => { try { localStorage.setItem(name, JSON.stringify(value)); } catch (e) {} };
@@ -258,7 +269,7 @@ async function load(first) {
 
 /** Shows a world, centred on a chunk when one is given. */
 function go(name, chunk) {
-  if (name !== world) { world = name; picked.clear(); $('detail').hidden = true; }
+  if (name !== world) { world = name; picked.clear(); $('detail').hidden = true; loadRanges(); }
   if (chunk) { cx = chunk[0] * 16 + 8; cz = chunk[1] * 16 + 8; }
   $('world').value = world;
   state();
@@ -1207,6 +1218,7 @@ async function undoBatch(last) {
 }
 /* the box being dragged: for the road tools and for the range that anybody may take */
 function drawArea() {
+  if (ranging && !roadMode) { drawRanges(); return; }
   if (area) {
     g.save();
     g.fillStyle = '#ff5555';
@@ -1218,26 +1230,45 @@ function drawArea() {
     g.setLineDash([10, 6]);
     g.strokeRect(sx(area[0]), sz(area[1]), sx(area[2] + 1) - sx(area[0]), sz(area[3] + 1) - sz(area[1]));
     g.restore();
-    if (ranging && !roadMode) rangeMarks();
   }
 }
 
-/* corner handles to pull, and the numbers beside the box while it is dragged */
-function rangeMarks() {
-  const l = sx(area[0]), t = sz(area[1]), r = sx(area[2] + 1), b = sz(area[3] + 1);
+/* every box of the range tool, numbered and in its colour; the one in hand dashed with handles to pull */
+function drawRanges() {
   g.save();
-  g.fillStyle = '#fff';
-  g.strokeStyle = '#000';
-  g.lineWidth = 2;
-  for (const [x, z] of [[l, t], [r, t], [l, b], [r, b]]) { g.beginPath(); g.rect(x - 6, z - 6, 12, 12); g.fill(); g.stroke(); }
-  if (areaFrom) {
-    const label = `${area[0]},${area[1]} ～ ${area[2]},${area[3]}  (${area[2] - area[0] + 1}×${area[3] - area[1] + 1})`;
-    g.font = '14px sans-serif';
-    const w = g.measureText(label).width + 12, x = Math.max(4, Math.min(canvas.width - w - 4, l)), z = t > 30 ? t - 28 : Math.min(canvas.height - 30, b + 6);
-    g.fillStyle = '#000c';
-    g.fillRect(x, z, w, 22);
+  g.font = '14px sans-serif';
+  ranges.forEach((r, i) => {
+    const q = r.rect, l = sx(q[0]), t = sz(q[1]), w = sx(q[2] + 1) - l, h = sz(q[3] + 1) - t, color = RANGE_COLORS[i % RANGE_COLORS.length];
+    g.fillStyle = color;
+    g.globalAlpha = i === sel ? .24 : .14;
+    g.fillRect(l, t, w, h);
+    g.globalAlpha = 1;
+    g.strokeStyle = color;
+    g.lineWidth = i === sel ? 3 : 2;
+    g.setLineDash(i === sel ? [10, 6] : []);
+    g.strokeRect(l, t, w, h);
+    g.setLineDash([]);
+    g.fillStyle = color;
+    g.fillRect(l, t, 24, 20);
+    g.fillStyle = '#000';
+    g.textAlign = 'center';
+    g.fillText(String(i + 1), l + 12, t + 15);
+    g.textAlign = 'left';
+  });
+  if (sel >= 0 && area) {
+    const l = sx(area[0]), t = sz(area[1]), r = sx(area[2] + 1), b = sz(area[3] + 1);
     g.fillStyle = '#fff';
-    g.fillText(label, x + 6, z + 16);
+    g.strokeStyle = '#000';
+    g.lineWidth = 2;
+    for (const [x, z] of [[l, t], [r, t], [l, b], [r, b]]) { g.beginPath(); g.rect(x - 6, z - 6, 12, 12); g.fill(); g.stroke(); }
+    if (areaFrom) {
+      const d = describe(area), label = `${d.blocks}  (${d.size})`;
+      const w = g.measureText(label).width + 12, x = Math.max(4, Math.min(canvas.width - w - 4, l)), z = t > 30 ? t - 28 : Math.min(canvas.height - 30, b + 6);
+      g.fillStyle = '#000c';
+      g.fillRect(x, z, w, 22);
+      g.fillStyle = '#fff';
+      g.fillText(label, x + 6, z + 16);
+    }
   }
   g.restore();
 }
@@ -1418,8 +1449,7 @@ canvas.onpointerdown = e => {
   } else if (touches.size === 1) {
     // In point mode a drag still moves the map; only a press that stays where it was marks.
     // Where the map is only moved or looked at, a press that stays asks about the place.
-    if (ranging && !roadMode && e.button === 0 && (areaFrom = corner(e))) { e.preventDefault(); tap = pan = null; return; }
-    if (ranging && !roadMode && e.button === 0) { areaFrom = blockAt(e); area = [...areaFrom, ...areaFrom]; e.preventDefault(); tap = pan = null; later(); return; }
+    if (ranging && !roadMode && e.button === 0) { rangeDown(e); e.preventDefault(); tap = pan = null; later(); return; }
     if (roadMode && boxing && e.button === 0) { const at = blockAt(e); areaFrom = at; area = [...at, ...at]; plan = null; roadPanel(); e.preventDefault(); tap = pan = null; later(); return; }
     if (roadMode && e.button === 0 && roadDown(e)) { e.preventDefault(); tap = pan = null; return; }
     tap = (!picking() || moving || pointing) && e.button === 0 ? {x: e.clientX, y: e.clientY} : null;
@@ -1439,7 +1469,7 @@ canvas.onpointermove = e => {
     pinch.y = now.y;
     return;
   }
-  if (areaFrom) { const [x, z] = blockAt(e); area = [Math.min(areaFrom[0], x), Math.min(areaFrom[1], z), Math.max(areaFrom[0], x), Math.max(areaFrom[1], z)]; if (ranging && !roadMode) fillRange(); later(); return; }
+  if (areaFrom) { const [x, z] = blockAt(e); area = [Math.min(areaFrom[0], x), Math.min(areaFrom[1], z), Math.max(areaFrom[0], x), Math.max(areaFrom[1], z)]; if (ranging && !roadMode && sel >= 0) { ranges[sel].rect = area; renderLater(); } later(); return; }
   if (grab) { roadMove(e); return; }
   if (pan) {
     shift(pan.x - e.clientX, pan.y - e.clientY);
@@ -1500,7 +1530,8 @@ function toolsEscape() {
     if (chosen || placing || plan || boxing || area) cancelRoad(); else mode('move');
     return;
   }
-  if (area) { clearRange(); return; }
+  if (addMore) { addMore = false; renderRanges(); return; }
+  if (ranging && sel >= 0) { sel = -1; area = null; renderRanges(); later(); return; }
   if (ranging) { $('range').click(); return; }
   if (!moving) mode('move');
 }
@@ -1524,8 +1555,10 @@ addEventListener('keydown', e => {
     if ((k === 'Delete' || k === 'Backspace') && chosen) { e.preventDefault(); removeRoad(); return; }
   } else {
     if (low === 'b') { $('range').click(); return; }
-    if (area && low === 'c') { $('rangeCopy').click(); return; }
-    if (area && (k === 'Delete' || k === 'Backspace')) { e.preventDefault(); clearRange(); return; }
+    if (ranging && ranges.length && low === 'c') { $('rangeCopy').click(); return; }
+    if (ranging && low === 'n') { $('rangeAdd').click(); return; }
+    if (ranging && sel >= 0 && (k === 'Delete' || k === 'Backspace')) { e.preventDefault(); removeRange(sel); return; }
+    if (ranging && k === 'Tab' && ranges.length) { e.preventDefault(); pick((sel + (e.shiftKey ? -1 : 1) + ranges.length) % ranges.length); return; }
   }
   if (toolKey[low] && !(toolKey[low] !== 'move' && toolKey[low] !== 'road' && $('add').hidden) && !(low === 'd' && $('road').hidden)) {
     if (ranging) $('range').click();
@@ -1542,11 +1575,11 @@ addEventListener('keydown', e => {
     if (sideways) part = 'mid';
     nudge(delta);
     part = was;
-  } else if (!roadMode && ranging && area) {
+  } else if (!roadMode && ranging && area && sel >= 0) {
     /* a box in hand moves a block at a time (a chunk with Shift) instead of the map */
     const n = e.shiftKey ? 16 : 1;
     area = [area[0] + dir[0] * n, area[1] + dir[1] * n, area[2] + dir[0] * n, area[3] + dir[1] * n];
-    fillRange();
+    if (sel >= 0) { ranges[sel].rect = area; saveRanges(); renderRanges(); }
     later();
   } else shift(dir[0] * (e.shiftKey ? 240 : 60), dir[1] * (e.shiftKey ? 240 : 60));
 });
@@ -1606,28 +1639,93 @@ $('rSnap').checked = remembered('road-snap', true);
 $('rSnap').onchange = () => remember('road-snap', $('rSnap').checked);
 for (const id of ['a', 'b', 'mid']) $('r-' + id).onclick = () => { part = id; roadPanel(); later(); };
 for (const [id, delta] of [['rn-5', -5], ['rn-1', -1], ['rp1', 1], ['rp5', 5]]) $(id).onclick = () => nudge(delta);
-/* the numbers of the box, shown while it is dragged and kept after: blocks, chunks, size; one tap copies them as text */
-function rangeLines() {
-  const [a, b, c, d] = area, k = n => Math.floor(n / 16);
-  return [
-    text('rangeWorld', world),
-    text('rangeBlocks', `${a},${b} ～ ${c},${d}`),
-    text('rangeChunks', `${k(a)},${k(b)} ～ ${k(c)},${k(d)}`),
-    text('rangeSize', `${c - a + 1}×${d - b + 1}`).replace('{1}', `${k(c) - k(a) + 1}×${k(d) - k(b) + 1}`)
-  ];
+/*ranges:pure*/
+const MAX_RANGES = 20, ACTIONS = ['none', 'flat', 'sea', 'level', 'keep', 'todo'];
+const RANGE_COLORS = ['#ff5555', '#55aaff', '#55ff55', '#ffaa00', '#ff55ff', '#55ffff', '#ffff55', '#aaaaaa'];
+const chunkOf = n => Math.floor(n / 16);
+const rectOf = (a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+const describe = r => ({blocks: `${r[0]},${r[1]} ～ ${r[2]},${r[3]}`, chunks: `${chunkOf(r[0])},${chunkOf(r[1])} ～ ${chunkOf(r[2])},${chunkOf(r[3])}`,
+  size: `${r[2] - r[0] + 1}×${r[3] - r[1] + 1}`, chunkSize: `${chunkOf(r[2]) - chunkOf(r[0]) + 1}×${chunkOf(r[3]) - chunkOf(r[1]) + 1}`});
+const overlaps = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+/** Pairs of numbers (from 1) of boxes that share blocks. */
+const overlapPairs = list => { const out = []; for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) if (overlaps(list[i].rect, list[j].rect)) out.push([i + 1, j + 1]); return out; };
+const levelOk = y => Number.isInteger(y) && y >= 1 && y <= 250;
+/** The last box that holds the block (the one drawn on top), or -1. */
+const rangeIndexAt = (list, at) => { for (let i = list.length - 1; i >= 0; i--) { const r = list[i].rect; if (at[0] >= r[0] && at[0] <= r[2] && at[1] >= r[1] && at[1] <= r[3]) return i; } return -1; };
+/** What is kept of a stored list: only well formed boxes, at most MAX_RANGES. */
+const cleanRanges = raw => (Array.isArray(raw) ? raw : []).filter(r => Array.isArray(r?.rect) && r.rect.length === 4 && r.rect.every(Number.isInteger) && r.rect[0] <= r.rect[2] && r.rect[1] <= r.rect[3])
+  .slice(0, MAX_RANGES).map(r => ({rect: r.rect.slice(), action: ACTIONS.includes(r.action) ? r.action : 'none', y: levelOk(r.y) ? r.y : 64}));
+/*ranges:end*/
+const actionName = a => ({none: text('actNone'), flat: text('actFlat'), sea: text('actSea'), level: text('actLevel'), keep: text('actKeep'), todo: text('actTodo')})[a];
+function rangeLine(r, n) {
+  const d = describe(r.rect);
+  return `${n}. ${text('rangeWorld', world)} ｜ ${text('rangeBlocks', d.blocks)} ｜ ${text('rangeChunks', d.chunks)} ｜ ${text('rangeSize', d.size).replace('{1}', d.chunkSize)}`
+    + (r.action === 'none' ? '' : ` ｜ ${text('rangeAction', actionName(r.action) + (r.action === 'level' ? ' Y=' + r.y : ''))}`);
 }
-function fillRange() {
-  const lines = rangeLines();
-  ['rangeWorld', 'rangeBlocks', 'rangeChunks', 'rangeSize'].forEach((id, i) => $(id).textContent = lines[i]);
-  $('rangeBar').hidden = false;
+const rangeStore = () => remembered('map-ranges', {});
+function saveRanges() { const all = rangeStore(); if (ranges.length) all[world] = ranges; else delete all[world]; remember('map-ranges', all); }
+function loadRanges() { ranges = cleanRanges(rangeStore()[world]); sel = -1; if (!roadMode) area = null; renderRanges(); }
+function pick(i) { sel = i; if (!roadMode) area = ranges[i]?.rect ?? null; renderRanges(); later(); }
+let renderQueued = false;
+function renderLater() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; renderRanges(); }); }
+function renderRanges() {
+  const show = ranging && !roadMode && ranges.length > 0;
+  $('rangeBar').hidden = !show;
+  $('rangeAdd').setAttribute('aria-pressed', addMore);
+  if (!show) return;
+  $('rangeList').replaceChildren(...ranges.map((r, i) => {
+    const row = document.createElement('div'), d = describe(r.rect);
+    row.className = 'rrow' + (i === sel ? ' on' : '');
+    row.onclick = () => pick(i);
+    const chip = Object.assign(document.createElement('span'), {className: 'chip', textContent: i + 1});
+    chip.style.background = RANGE_COLORS[i % RANGE_COLORS.length];
+    const nums = Object.assign(document.createElement('span'), {className: 'nums', textContent: `${text('rangeBlocks', d.blocks)} ｜ ${text('rangeChunks', d.chunks)} ｜ ${text('rangeSize', d.size).replace('{1}', d.chunkSize)}`});
+    const action = document.createElement('select');
+    action.append(...ACTIONS.map(a => new Option(actionName(a), a)));
+    action.value = r.action;
+    action.onclick = e => e.stopPropagation();
+    action.onchange = () => { r.action = action.value; saveRanges(); renderRanges(); };
+    const y = Object.assign(document.createElement('input'), {type: 'number', min: 1, max: 250, value: r.y, title: text('actY')});
+    y.hidden = r.action !== 'level';
+    y.onclick = e => e.stopPropagation();
+    y.onchange = () => { const v = Number(y.value); if (levelOk(v)) { r.y = v; saveRanges(); } else { y.value = r.y; say(text('actYRange'), true); } };
+    const del = Object.assign(document.createElement('button'), {textContent: '×', title: text('rangeDel') + ' (Delete)'});
+    del.onclick = e => { e.stopPropagation(); removeRange(i); };
+    row.append(chip, nums, action, y, del);
+    return row;
+  }));
+  $('rangeWarn').textContent = overlapPairs(ranges).map(([a, b]) => text('rangeOverlap', a) .replace('{1}', b)).join('；');
 }
+function removeRange(i) {
+  ranges.splice(i, 1);
+  sel = Math.min(sel >= i ? sel - 1 : sel, ranges.length - 1);
+  if (sel < 0 && ranges.length) sel = -1;
+  if (!roadMode) area = ranges[sel]?.rect ?? null;
+  saveRanges(); renderRanges(); later();
+}
+function clearRanges() { ranges = []; sel = -1; if (!roadMode) area = null; areaFrom = null; addMore = false; saveRanges(); renderRanges(); later(); }
 function showRange(keep) {
-  if (!keep || !area) return clearRange();
-  fillRange();
-  later();
+  if (!keep && ranges[sel]) { removeRange(sel); return; }
+  if (sel >= 0) ranges[sel].rect = area;
+  saveRanges(); renderRanges(); later();
 }
-function clearRange() { area = areaFrom = null; $('rangeBar').hidden = true; later(); }
-/* a corner of the kept box under the pointer: the box is then dragged from the opposite one */
+/* a press with the range tool: pull a corner of the box in hand, pick the box under the pointer, or start a new one (Shift or the add button for one more) */
+function rangeDown(e) {
+  const hit = corner(e);
+  if (hit) { areaFrom = hit; return; }
+  const at = blockAt(e), more = addMore || e.shiftKey;
+  if (!more) { const i = rangeIndexAt(ranges, at); if (i >= 0) { pick(i); return; } }
+  if (more || sel < 0) {
+    if (ranges.length >= MAX_RANGES) { say(text('rangeMax', MAX_RANGES), true); return; }
+    ranges.push({rect: [...at, ...at], action: 'none', y: 64});
+    sel = ranges.length - 1;
+  } else ranges[sel].rect = [...at, ...at];
+  addMore = false;
+  areaFrom = at;
+  area = ranges[sel].rect;
+  renderRanges();
+}
+/* a corner of the box in hand under the pointer: the box is then dragged from the opposite one */
 function corner(e) {
   if (!area) return null;
   const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, near = e.pointerType === 'touch' ? 28 : 14;
@@ -1635,23 +1733,30 @@ function corner(e) {
   for (const [px, ox] of xs) for (const [pz, oz] of zs) if (Math.hypot(x - px, y - pz) <= near) return [ox, oz];
   return null;
 }
+$('rangeAll').append(new Option('', ''), ...ACTIONS.map(a => new Option(actionName(a), a)));
+$('rangeAll').options[0].textContent = text('rangeAll');
+$('rangeAll').onchange = () => { const a = $('rangeAll').value; if (a) { ranges.forEach(r => r.action = a); saveRanges(); renderRanges(); } $('rangeAll').value = ''; };
 $('range').onclick = () => {
   ranging = !ranging;
   $('range').setAttribute('aria-pressed', ranging);
   canvas.style.cursor = ranging ? 'crosshair' : 'grab';
-  if (!ranging) clearRange(); else $('message').textContent = text('rangeHint');
+  areaFrom = null;
+  addMore = false;
+  if (ranging) { $('message').textContent = text('rangeHint'); if (!roadMode) area = ranges[sel]?.rect ?? null; } else if (!roadMode) area = null;
+  renderRanges();
   later();
 };
-$('rangeClear').onclick = clearRange;
+$('rangeAdd').onclick = () => { addMore = !addMore; renderRanges(); if (addMore) say(text('rangeAddHint')); };
+$('rangeClear').onclick = clearRanges;
 $('rangeCopy').onclick = async () => {
-  if (!area) return;
-  const value = rangeLines().join(' ｜ ');
+  if (!ranges.length) return;
+  const value = ranges.map((r, i) => rangeLine(r, i + 1)).join('\n');
   try { await navigator.clipboard.writeText(value); } catch (e) {
     const t = Object.assign(document.createElement('textarea'), {value}); document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
   }
-  $('message').textContent = text('copied');
+  say(text('copied'));
   $('rangeCopy').textContent = text('copied');
-  setTimeout(() => $('rangeCopy').textContent = text('copy'), 1500);
+  setTimeout(() => $('rangeCopy').textContent = text('copyAll'), 1500);
 };
 $('move').onclick = () => mode('move');
 $('add').onclick = () => mode('add');
@@ -1701,7 +1806,7 @@ $('send').onclick = async () => {
 $('helpBtn').onclick = () => $('help').hidden = !$('help').hidden;
 $('helpClose').onclick = () => $('help').hidden = true;
 /* the key of each button, in its tip */
-for (const [id, key] of [['move', 'M'], ['add', 'A'], ['remove', 'R'], ['point', 'P'], ['road', 'D'], ['range', 'B'], ['in', '+'], ['out', '-'], ['helpBtn', 'H'], ['rUndo', 'Ctrl+Z'], ['rOk', 'Enter'], ['rDel', 'Delete'], ['rCancel', 'Esc'], ['rangeCopy', 'C'], ['rangeClear', 'Delete']]) {
+for (const [id, key] of [['move', 'M'], ['add', 'A'], ['remove', 'R'], ['point', 'P'], ['road', 'D'], ['range', 'B'], ['in', '+'], ['out', '-'], ['helpBtn', 'H'], ['rUndo', 'Ctrl+Z'], ['rOk', 'Enter'], ['rDel', 'Delete'], ['rCancel', 'Esc'], ['rangeCopy', 'C'], ['rangeAdd', 'N']]) {
   const b = $(id);
   b.title = `${b.textContent.trim() || b.getAttribute('aria-label') || ''} (${key})`;
 }
