@@ -61,6 +61,12 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
 #detail button{float:right;min-width:32px;padding:0 8px 4px}
 /* road editing: one slim bar; the chunk tools and the side panel step aside so the map stays in view */
 .roadbar{left:50%;bottom:62px;transform:translateX(-50%);width:min(760px,calc(100% - 24px));padding:5px 8px;display:flex;flex-direction:column;gap:4px;text-shadow:2px 2px 0 var(--shade);font-size:13px}
+.rangebar{left:50%;top:64px;transform:translateX(-50%);max-width:calc(100% - 24px);padding:6px 10px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;font-size:14px;text-shadow:2px 2px 0 var(--shade)}
+.rangebar .rangetext{display:flex;flex-wrap:wrap;gap:2px 14px}
+.rangebar #rangeBlocks{color:#ff9d9d;font-weight:bold}
+.rangebar .row{display:flex;gap:6px}
+.rangebar button{min-height:40px;min-width:64px;padding:3px 10px 5px}
+@media (max-width:720px){.rangebar{top:56px;font-size:13px}.rangebar .rangetext{flex-direction:column}}
 .roadbar .row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .roadbar button{min-height:40px;min-width:44px;padding:3px 8px 5px}
 .roadbar .layer{font-size:13px}
@@ -111,6 +117,10 @@ body.roading header{display:none}
   <button id="out" data-a="zoomOut">－</button>
   <button id="in" data-a="zoomIn">＋</button>
 </nav>
+<section class="float rangebar" id="rangeBar" hidden aria-live="polite">
+  <div class="rangetext"><div id="rangeWorld"></div><div id="rangeBlocks"></div><div id="rangeChunks"></div><div id="rangeSize"></div></div>
+  <div class="row"><button id="rangeCopy" class="primary" data-t="copy"></button><button id="rangeClear" data-t="rangeClear"></button></div>
+</section>
 <main><canvas></canvas><p id="empty" role="status"></p></main>
 <div class="float" id="detail" hidden></div>
 <aside>
@@ -146,11 +156,6 @@ body.roading header{display:none}
   <section>
     <h2 data-t="cursor"></h2>
     <dl><dt data-t="chunk"></dt><dd id="chunk">—</dd><dt>X</dt><dd id="x">—</dd><dt>Z</dt><dd id="z">—</dd></dl>
-  </section>
-  <section id="rangeBox" hidden>
-    <h2 data-t="range"></h2>
-    <p id="rangeText"></p>
-    <button id="rangeCopy" data-t="copy"></button>
   </section>
   <section class="extra pick" hidden>
     <h2 data-t="legend"></h2>
@@ -342,28 +347,59 @@ function region(rx, rz, lod = lodFor()) {
   const name = `${world}/${rx},${rz}@${lod}`;
   let r = regions.get(name);
   if (!r) regions.set(name, r = {at: 0, empty: false, image: null, sum: null, used: 0, drawn: new Set(), busy: false, lod});
-  if (!r.busy && Date.now() - r.at > lasts(r)) {
-    if (fetching < MAX_FETCHES && mayFetch()) fetchRegion(r, world, rx, rz, r.lod);
-    else waiting = true;
-  }
+  if (!r.busy && Date.now() - r.at > lasts(r)) want.push({r, rx, rz});
   return r;
 }
 
-async function fetchRegion(r, of, rx, rz, lod) {
-  r.busy = true;
+/* regions that need a picture, found while drawing; they are asked for together, a few requests instead of one each */
+let want = [];
+/* how many regions one request may carry, by level: the smaller the picture the more of them fit */
+const BATCH = [3, 8, 24, 64];
+const unzip = bytes => new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+
+function ask() {
+  const list = want;
+  want = [];
+  if (!list.length) return;
+  list.sort((a, b) => Math.hypot(a.rx * REGION + 256 - cx, a.rz * REGION + 256 - cz) - Math.hypot(b.rx * REGION + 256 - cx, b.rz * REGION + 256 - cz));
+  while (list.length && fetching < MAX_FETCHES && mayFetch()) {
+    const batch = list.splice(0, BATCH[list[0].r.lod]);
+    /* only regions of one level go together */
+    const lod = batch[0].r.lod, mixed = batch.filter(w => w.r.lod !== lod);
+    if (mixed.length) { list.unshift(...mixed); batch.splice(0, batch.length, ...batch.filter(w => w.r.lod === lod)); }
+    fetchBatch(batch, world, lod);
+  }
+  if (list.length) waiting = true;
+}
+
+async function fetchBatch(items, of, lod) {
+  const byPlace = new Map(items.map(w => [`${w.rx},${w.rz}`, w.r]));
+  items.forEach(w => w.r.busy = true);
   fetching++;
+  const done = new Set();
   try {
-    const response = await api(`/api/region?world=${encodeURIComponent(of)}&x=${rx}&z=${rz}${lod ? `&lod=${lod}` : ''}`);
-    if (response.status === 200) read(r, await response.arrayBuffer());
-    /* a missing file can be a moment while the server swaps it: keep what is shown, ask again later */
-    else if (!r.image) r.drawn.clear();
-    r.empty = response.status !== 200 && !r.image;
-    r.at = Date.now();
+    const response = await api(`/api/regions?world=${encodeURIComponent(of)}&lod=${lod}&r=${items.map(w => `${w.rx},${w.rz}`).join(';')}`);
+    const buffer = await response.arrayBuffer(), view = new DataView(buffer), bytes = new Uint8Array(buffer);
+    for (let n = view.getInt32(0), at = 4; n > 0; n--) {
+      const r = byPlace.get(`${view.getInt32(at)},${view.getInt32(at + 4)}`), size = view.getInt32(at + 8);
+      at += 12;
+      if (r) {
+        done.add(r);
+        if (size > 0) read(r, await unzip(bytes.subarray(at, at + size)));
+        /* no file can be a moment while the server swaps it: keep what is shown, ask again later */
+        else if (!r.image) r.drawn.clear();
+        r.empty = size < 0 && !r.image;
+        r.at = Date.now();
+      }
+      if (size > 0) at += size;
+    }
   } catch (error) {
     if (error.status === 429) held = Date.now() + BACK_OFF;
-    r.at = Date.now() - lasts(r) + 5000;
   }
-  r.busy = false;
+  for (const r of byPlace.values()) {
+    if (!done.has(r)) r.at = Date.now() - lasts(r) + 5000;
+    r.busy = false;
+  }
   fetching--;
   later();
 }
@@ -1131,7 +1167,28 @@ function drawArea() {
     g.setLineDash([10, 6]);
     g.strokeRect(sx(area[0]), sz(area[1]), sx(area[2] + 1) - sx(area[0]), sz(area[3] + 1) - sz(area[1]));
     g.restore();
+    if (ranging && !roadMode) rangeMarks();
   }
+}
+
+/* corner handles to pull, and the numbers beside the box while it is dragged */
+function rangeMarks() {
+  const l = sx(area[0]), t = sz(area[1]), r = sx(area[2] + 1), b = sz(area[3] + 1);
+  g.save();
+  g.fillStyle = '#fff';
+  g.strokeStyle = '#000';
+  g.lineWidth = 2;
+  for (const [x, z] of [[l, t], [r, t], [l, b], [r, b]]) { g.beginPath(); g.rect(x - 6, z - 6, 12, 12); g.fill(); g.stroke(); }
+  if (areaFrom) {
+    const label = `${area[0]},${area[1]} ～ ${area[2]},${area[3]}  (${area[2] - area[0] + 1}×${area[3] - area[1] + 1})`;
+    g.font = '14px sans-serif';
+    const w = g.measureText(label).width + 12, x = Math.max(4, Math.min(canvas.width - w - 4, l)), z = t > 30 ? t - 28 : Math.min(canvas.height - 30, b + 6);
+    g.fillStyle = '#000c';
+    g.fillRect(x, z, w, 22);
+    g.fillStyle = '#fff';
+    g.fillText(label, x + 6, z + 16);
+  }
+  g.restore();
 }
 
 function roadMarks() {
@@ -1223,6 +1280,7 @@ function draw() {
   const right = cx + canvas.width / 2 / scale, bottom = cz + canvas.height / 2 / scale;
   let any = false, pending = false;
   waiting = false;
+  want = [];
   frame++;
   visible = (Math.floor(right / REGION) - Math.floor(left / REGION) + 1) * (Math.floor(bottom / REGION) - Math.floor(top / REGION) + 1);
   for (let rx = Math.floor(left / REGION); rx <= Math.floor(right / REGION); rx++)
@@ -1244,6 +1302,7 @@ function draw() {
         const x = sx(rx * REGION), z = sz(rz * REGION);
         g.drawImage(h.image, x, z, sx((rx + 1) * REGION) - x, sz((rz + 1) * REGION) - z);
       }
+  ask();
   forget();
   if (scale >= 1) {
     g.strokeStyle = 'rgba(0,0,0,.28)';
@@ -1308,6 +1367,7 @@ canvas.onpointerdown = e => {
   } else if (touches.size === 1) {
     // In point mode a drag still moves the map; only a press that stays where it was marks.
     // Where the map is only moved or looked at, a press that stays asks about the place.
+    if (ranging && !roadMode && e.button === 0 && (areaFrom = corner(e))) { e.preventDefault(); tap = pan = null; return; }
     if (ranging && !roadMode && e.button === 0) { areaFrom = blockAt(e); area = [...areaFrom, ...areaFrom]; e.preventDefault(); tap = pan = null; later(); return; }
     if (roadMode && boxing && e.button === 0) { const at = blockAt(e); areaFrom = at; area = [...at, ...at]; plan = null; roadPanel(); e.preventDefault(); tap = pan = null; later(); return; }
     if (roadMode && e.button === 0 && roadDown(e)) { e.preventDefault(); tap = pan = null; return; }
@@ -1328,7 +1388,7 @@ canvas.onpointermove = e => {
     pinch.y = now.y;
     return;
   }
-  if (areaFrom) { const [x, z] = blockAt(e); area = [Math.min(areaFrom[0], x), Math.min(areaFrom[1], z), Math.max(areaFrom[0], x), Math.max(areaFrom[1], z)]; later(); return; }
+  if (areaFrom) { const [x, z] = blockAt(e); area = [Math.min(areaFrom[0], x), Math.min(areaFrom[1], z), Math.max(areaFrom[0], x), Math.max(areaFrom[1], z)]; if (ranging && !roadMode) fillRange(); later(); return; }
   if (grab) { roadMove(e); return; }
   if (pan) {
     shift(pan.x - e.clientX, pan.y - e.clientY);
@@ -1450,27 +1510,52 @@ $('rSnap').checked = remembered('road-snap', true);
 $('rSnap').onchange = () => remember('road-snap', $('rSnap').checked);
 for (const id of ['a', 'b', 'mid']) $('r-' + id).onclick = () => { part = id; roadPanel(); later(); };
 for (const [id, delta] of [['rn-5', -5], ['rn-1', -1], ['rp1', 1], ['rp5', 5]]) $(id).onclick = () => nudge(delta);
+/* the numbers of the box, shown while it is dragged and kept after: blocks, chunks, size; one tap copies them as text */
+function rangeLines() {
+  const [a, b, c, d] = area, k = n => Math.floor(n / 16);
+  return [
+    text('rangeWorld', world),
+    text('rangeBlocks', `${a},${b} ～ ${c},${d}`),
+    text('rangeChunks', `${k(a)},${k(b)} ～ ${k(c)},${k(d)}`),
+    text('rangeSize', `${c - a + 1}×${d - b + 1}`).replace('{1}', `${k(c) - k(a) + 1}×${k(d) - k(b) + 1}`)
+  ];
+}
+function fillRange() {
+  const lines = rangeLines();
+  ['rangeWorld', 'rangeBlocks', 'rangeChunks', 'rangeSize'].forEach((id, i) => $(id).textContent = lines[i]);
+  $('rangeBar').hidden = false;
+}
 function showRange(keep) {
-  if (!keep || !area) { area = null; $('rangeBox').hidden = true; return; }
-  const [a, b, c, d] = area;
-  $('rangeText').textContent = `${world} ${a},${b} ～ ${c},${d} (${c - a + 1}×${d - b + 1})`;
-  $('rangeBox').hidden = false;
-  document.querySelector('aside').classList.remove('closed');
+  if (!keep || !area) return clearRange();
+  fillRange();
   later();
+}
+function clearRange() { area = areaFrom = null; $('rangeBar').hidden = true; later(); }
+/* a corner of the kept box under the pointer: the box is then dragged from the opposite one */
+function corner(e) {
+  if (!area) return null;
+  const box = canvas.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top, near = e.pointerType === 'touch' ? 28 : 14;
+  const xs = [[sx(area[0]), area[2]], [sx(area[2] + 1), area[0]]], zs = [[sz(area[1]), area[3]], [sz(area[3] + 1), area[1]]];
+  for (const [px, ox] of xs) for (const [pz, oz] of zs) if (Math.hypot(x - px, y - pz) <= near) return [ox, oz];
+  return null;
 }
 $('range').onclick = () => {
   ranging = !ranging;
   $('range').setAttribute('aria-pressed', ranging);
   canvas.style.cursor = ranging ? 'crosshair' : 'grab';
-  if (!ranging) { area = null; $('rangeBox').hidden = true; } else $('message').textContent = text('rangeHint');
+  if (!ranging) clearRange(); else $('message').textContent = text('rangeHint');
   later();
 };
+$('rangeClear').onclick = clearRange;
 $('rangeCopy').onclick = async () => {
-  const value = $('rangeText').textContent;
+  if (!area) return;
+  const value = rangeLines().join(' ｜ ');
   try { await navigator.clipboard.writeText(value); } catch (e) {
     const t = Object.assign(document.createElement('textarea'), {value}); document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
   }
   $('message').textContent = text('copied');
+  $('rangeCopy').textContent = text('copied');
+  setTimeout(() => $('rangeCopy').textContent = text('copy'), 1500);
 };
 $('move').onclick = () => mode('move');
 $('add').onclick = () => mode('add');

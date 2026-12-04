@@ -139,7 +139,7 @@ final class WebMap implements Listener {
     private int wrong;
     private long wrongMinute;
     private static final String CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    private static final int CODE_LENGTH = 8, WRONG_LIMIT = 30;
+    private static final int CODE_LENGTH = 8, WRONG_LIMIT = 30, BATCH_MAX = 64;
 
     WebMap(Main plugin, Regen regen, Messages messages) {
         this.plugin = plugin;
@@ -149,7 +149,7 @@ final class WebMap implements Listener {
 
     private String t(String key, Object... args) { return messages.text(key, args); }
 
-    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "heights", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "road", "roadAdd", "roadGeneral", "roadArterial", "roadSnap", "roadWhole", "roadApply", "roadUndo", "roadCancel", "roadDelete", "roadSent", "roadApplied", "roadFailed", "roadConfirm", "roadLength", "roadStart", "roadEnd", "roadPick", "roadSide", "roadAlong", "roadBox", "roadMerge", "roadOk", "roadBoxHint", "range", "rangeHint", "copy", "copied", "roadNothing", "roadTooMany", "roadPlanBox", "roadPlanMerge", "roadWorking", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
+    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "heights", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "road", "roadAdd", "roadGeneral", "roadArterial", "roadSnap", "roadWhole", "roadApply", "roadUndo", "roadCancel", "roadDelete", "roadSent", "roadApplied", "roadFailed", "roadConfirm", "roadLength", "roadStart", "roadEnd", "roadPick", "roadSide", "roadAlong", "roadBox", "roadMerge", "roadOk", "roadBoxHint", "range", "rangeHint", "rangeClear", "rangeWorld", "rangeBlocks", "rangeChunks", "rangeSize", "copy", "copied", "roadNothing", "roadTooMany", "roadPlanBox", "roadPlanMerge", "roadWorking", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
 
     /** The page in the current language; its texts are the web.* keys and are put in at every request, so a reload shows. */
     static byte[] localised(String page, Messages messages) {
@@ -925,6 +925,47 @@ final class WebMap implements Listener {
                 }
                 headers.set("Content-Encoding", "gzip");
                 send(exchange, 200, "application/octet-stream", file);
+                return;
+            }
+            // Many regions in one answer, so a map zoomed far out asks a few times instead of a few hundred.
+            if (method.equals("GET") && path.equals("/api/regions")) {
+                var query = query(exchange.getRequestURI().getQuery());
+                String world = query.get("world"), list = query.get("r");
+                int lod = TileLod.level(query.get("lod"));
+                if (world == null || list == null || lod < 0 || !worlds.containsKey(world) || !open && !session.admin && !world.equals(session.world)) {
+                    send(exchange, 400, "text/plain", new byte[0]);
+                    return;
+                }
+                String[] asked = list.split(";");
+                if (asked.length == 0 || asked.length > BATCH_MAX) {
+                    send(exchange, 400, "text/plain", new byte[0]);
+                    return;
+                }
+                int[][] places = new int[asked.length][];
+                String[] stamps = new String[asked.length];
+                StringBuilder version = new StringBuilder();
+                for (int i = 0; i < asked.length; i++) {
+                    places[i] = chunk(asked[i]);
+                    if (places[i] == null) {
+                        send(exchange, 400, "text/plain", new byte[0]);
+                        return;
+                    }
+                    stamps[i] = cache.stamp(world, places[i][0], places[i][1]);
+                    version.append(stamps[i]).append(';');
+                }
+                if (notModified(exchange, Integer.toHexString(version.toString().hashCode()) + "-b" + lod + "-" + asked.length)) return;
+                var out = new java.io.ByteArrayOutputStream();
+                var data = new java.io.DataOutputStream(out);
+                data.writeInt(asked.length);
+                for (int i = 0; i < asked.length; i++) {
+                    byte[] body = stamps[i] == null ? null : lod > 0 ? lods.get(cache, world, places[i][0], places[i][1], lod, stamps[i]) : cache.stored(world, places[i][0], places[i][1]);
+                    data.writeInt(places[i][0]);
+                    data.writeInt(places[i][1]);
+                    data.writeInt(body == null ? -1 : body.length);
+                    if (body != null) data.write(body);
+                }
+                // Every body is gzip already; the whole is sent as it is and the page unpacks each one.
+                send(exchange, 200, "application/octet-stream", out.toByteArray());
                 return;
             }
             if (method.equals("GET") && path.equals("/api/layers")) {
