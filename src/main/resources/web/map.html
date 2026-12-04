@@ -215,7 +215,7 @@ let ranges = [], sel = -1, addMore = false, ranging = false, area = null, areaFr
 /* what the page remembers between visits: where the map was, and the choices of road editing */
 const remembered = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch (e) { return fallback; } };
 const remember = (name, value) => { try { localStorage.setItem(name, JSON.stringify(value)); } catch (e) {} };
-let savedAt = 0;
+let savedAt = 0, savedView = '';
 const picked = new Set(), regions = new Map();
 /* outlines of regions, facilities and claims, by world */
 const KINDS = {regions: '#55ff55', facilities: '#ff55ff', claims: '#ffff55'};
@@ -1394,7 +1394,11 @@ function draw() {
     for (let z = Math.ceil(top / 16) * 16; z <= bottom; z += 16) { g.moveTo(0, sz(z) + .5); g.lineTo(canvas.width, sz(z) + .5); }
     g.stroke();
   }
-  if (Date.now() - savedAt > 700 && world) { savedAt = Date.now(); remember('map-view', {world, cx, cz, scale}); }
+  if (Date.now() - savedAt > 700 && world) {
+    savedAt = Date.now();
+    const here = `${world},${Math.round(cx)},${Math.round(cz)},${scale}`;
+    if (here !== savedView) { savedView = here; remember('map-view', {world, cx, cz, scale}); }
+  }
   overlays();
   roadMarks();
   players();
@@ -1407,6 +1411,8 @@ function draw() {
     marks();
     $('count').textContent = preview.size;
     $('send').disabled = $('clear').disabled = !picked.size;
+    const why = picked.size ? '' : text('pickFirst');
+    if ($('send').title !== why) $('send').title = $('clear').title = why;
   }
   $('empty').textContent = any ? '' : pending || waiting ? text('loading') : text('nothing');
 }
@@ -1522,7 +1528,9 @@ addEventListener('pagehide', settle);
 addEventListener('visibilitychange', () => { if (document.hidden) settle(); });
 addEventListener('resize', later);
 /* keyboard: see the help sheet (? or H); typing in a field is never taken */
-const typing = e => e.target.matches?.('input[type=text],input:not([type]),textarea,select,[contenteditable]');
+/* a field being typed in, a menu or a number box keeps its keys; so does a focused button for Enter and Tab */
+const typing = e => e.target.matches?.('input:not([type=checkbox]):not([type=radio]):not([type=button]),textarea,select,[contenteditable]');
+const plainFocus = e => e.target === document.body || e.target === canvas;
 const toolKey = {m: 'move', a: 'add', r: 'remove', p: 'point', d: 'road'};
 function toolsEscape() {
   if (!$('help').hidden) { $('help').hidden = true; return; }
@@ -1549,16 +1557,16 @@ addEventListener('keydown', e => {
   if (!$('help').hidden) return;
   if (k === '+' || k === '=') { step(1); return; }
   if (k === '-' || k === '_') { step(-1); return; }
-  if (k === 'Home') { if (info?.center) go(world, info.world === world ? info.center : info.worlds[world]); return; }
+  if (k === 'Home') { const home = info?.world === world && info.center ? info.center : info?.worlds?.[world]; if (home) go(world, home); return; }
   if (roadMode) {
-    if (k === 'Enter' && plan) { e.preventDefault(); runPlan(); return; }
+    if (k === 'Enter' && plan && plainFocus(e)) { e.preventDefault(); runPlan(); return; }
     if ((k === 'Delete' || k === 'Backspace') && chosen) { e.preventDefault(); removeRoad(); return; }
   } else {
     if (low === 'b') { $('range').click(); return; }
     if (ranging && ranges.length && low === 'c') { $('rangeCopy').click(); return; }
     if (ranging && low === 'n') { $('rangeAdd').click(); return; }
     if (ranging && sel >= 0 && (k === 'Delete' || k === 'Backspace')) { e.preventDefault(); removeRange(sel); return; }
-    if (ranging && k === 'Tab' && ranges.length) { e.preventDefault(); pick((sel + (e.shiftKey ? -1 : 1) + ranges.length) % ranges.length); return; }
+    if (ranging && k === 'Tab' && ranges.length && plainFocus(e)) { e.preventDefault(); pick((sel + (e.shiftKey ? -1 : 1) + ranges.length) % ranges.length); return; }
   }
   if (toolKey[low] && !(toolKey[low] !== 'move' && toolKey[low] !== 'road' && $('add').hidden) && !(low === 'd' && $('road').hidden)) {
     if (ranging) $('range').click();
