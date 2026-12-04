@@ -322,9 +322,12 @@ final class WebMap implements Listener {
         }
     }
 
+    private boolean ownUnload;
+
     /** A chunk unloaded with changes. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void unloading(cn.nukkit.event.level.ChunkUnloadEvent event) {
+        if (ownUnload) return;
         var chunk = event.getChunk();
         if (chunk instanceof BaseFullChunk full && full.hasChanged() && chunk.getProvider() != null && chunk.getProvider().getLevel() != null)
             forget(chunk.getProvider().getLevel().getFolderName(), chunk.getX(), chunk.getZ());
@@ -439,7 +442,15 @@ final class WebMap implements Listener {
             byte[] old = redraw ? cache.get(world, x, z) : null;
             if (old == null || !java.util.Arrays.equals(old, drawn)) cache.put(world, x, z, drawn);
         }
-        if (!loaded && chunk != null) level.unloadChunk(x, z, true, false);
+        if (!loaded && chunk != null) {
+            // Our own unload is not a change by anyone: without this flag every drawn chunk would queue itself again.
+            ownUnload = true;
+            try {
+                level.unloadChunk(x, z, true, false);
+            } finally {
+                ownUnload = false;
+            }
+        }
         return drawn;
     }
 
