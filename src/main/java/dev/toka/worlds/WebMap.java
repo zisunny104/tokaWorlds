@@ -129,6 +129,7 @@ final class WebMap implements Listener {
     /** The worlds and the chunk of their spawn, noted by the server thread for the web threads. */
     private volatile Map<String, int[]> worlds = Map.of();
     private final MapLayers layers = new MapLayers();
+    private final TileLod lods = new TileLod();
     private volatile Points points;
     /** Points clicked on the web, waiting for the server thread. */
     private final ConcurrentLinkedQueue<Points.Point> clicked = new ConcurrentLinkedQueue<>();
@@ -148,7 +149,7 @@ final class WebMap implements Listener {
 
     private String t(String key, Object... args) { return messages.text(key, args); }
 
-    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "heights", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "road", "roadAdd", "roadGeneral", "roadArterial", "roadSnap", "roadWhole", "roadApply", "roadUndo", "roadCancel", "roadDelete", "roadSent", "roadApplied", "roadFailed", "roadConfirm", "roadLength", "roadStart", "roadEnd", "roadPick", "roadSide", "roadAlong", "roadBox", "roadMerge", "roadOk", "roadBoxHint", "roadNothing", "roadTooMany", "roadPlanBox", "roadPlanMerge", "roadWorking", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
+    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "heights", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "road", "roadAdd", "roadGeneral", "roadArterial", "roadSnap", "roadWhole", "roadApply", "roadUndo", "roadCancel", "roadDelete", "roadSent", "roadApplied", "roadFailed", "roadConfirm", "roadLength", "roadStart", "roadEnd", "roadPick", "roadSide", "roadAlong", "roadBox", "roadMerge", "roadOk", "roadBoxHint", "range", "rangeHint", "copy", "copied", "roadNothing", "roadTooMany", "roadPlanBox", "roadPlanMerge", "roadWorking", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
 
     /** The page in the current language; its texts are the web.* keys and are put in at every request, so a reload shows. */
     static byte[] localised(String page, Messages messages) {
@@ -895,9 +896,25 @@ final class WebMap implements Listener {
                     send(exchange, 400, "text/plain", new byte[0]);
                     return;
                 }
+                int lod = TileLod.level(query.get("lod"));
+                if (lod < 0) {
+                    send(exchange, 400, "text/plain", new byte[0]);
+                    return;
+                }
                 String stamp = cache.stamp(world, at[0], at[1]);
                 if (stamp == null) {
                     send(exchange, 204, "text/plain", new byte[0]);
+                    return;
+                }
+                if (lod > 0) {
+                    if (notModified(exchange, stamp + "-l" + lod)) return;
+                    byte[] small = lods.get(cache, world, at[0], at[1], lod, stamp);
+                    if (small == null) {
+                        send(exchange, 204, "text/plain", new byte[0]);
+                        return;
+                    }
+                    headers.set("Content-Encoding", "gzip");
+                    send(exchange, 200, "application/octet-stream", small);
                     return;
                 }
                 if (notModified(exchange, stamp)) return;
