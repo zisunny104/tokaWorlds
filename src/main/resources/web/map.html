@@ -59,7 +59,18 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
 #detail h2{font-size:14px;margin:6px 0 2px;color:#ffff55}
 #detail p{margin:0;font-size:13px}
 #detail button{float:right;min-width:32px;padding:0 8px 4px}
+/* road editing: one slim bar; the chunk tools and the side panel step aside so the map stays in view */
+.roadbar{left:50%;bottom:62px;transform:translateX(-50%);width:min(760px,calc(100% - 24px));padding:5px 8px;display:flex;flex-direction:column;gap:4px;text-shadow:2px 2px 0 var(--shade);font-size:13px}
+.roadbar .row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.roadbar button{min-height:40px;min-width:44px;padding:3px 8px 5px}
+.roadbar .layer{font-size:13px}
+#rid{color:#55ffff;font-size:15px}
+#rinfo,#raxis{color:#ddd}
+#rhint{color:#ffff55}
+body.roading .tools .pick:not(#road){display:none}
+body.roading header{display:none}
 @media (max-width:720px){
+  .roadbar{bottom:70px}
   aside{top:auto;bottom:144px;left:12px;right:12px;width:auto;max-height:32dvh}
   aside.closed{left:auto}
   section.extra{display:none}
@@ -77,11 +88,23 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
   <h1 id="title" data-t="title"></h1>
   <span id="status" data-t="loading"></span>
 </header>
+<section class="float roadbar" id="roadbar" hidden>
+  <div class="row"><b id="rid"></b><span id="rinfo"></span><span id="raxis"></span><span id="rhint"></span></div>
+  <div class="row">
+    <button id="rAdd" data-t="roadAdd"></button><span id="rKind" class="row" hidden><button id="rGeneral" data-t="roadGeneral"></button><button id="rArterial" data-t="roadArterial"></button></span>
+    <button id="r-a">A</button><button id="r-b">B</button><button id="r-mid" data-t="roadWhole"></button>
+    <button id="rn-5">−5</button><button id="rn-1">−1</button><button id="rp1">+1</button><button id="rp5">+5</button>
+    <button id="rBox" data-t="roadBox"></button><button id="rMerge" data-t="roadMerge"></button><button id="rOk" data-t="roadOk" hidden></button>
+    <button id="rUndo" data-t="roadUndo"></button><button id="rCancel" data-t="roadCancel"></button><button id="rDel" data-t="roadDelete"></button>
+    <label class="layer"><input type="checkbox" id="rSnap" checked><span data-t="roadSnap"></span></label>
+  </div>
+</section>
 <nav class="float tools" data-a="tools">
-  <button id="move" class="pick" aria-pressed="false" data-t="move" hidden></button>
-  <button id="add" class="pick" aria-pressed="true" data-t="add" hidden></button>
+  <button id="move" class="pick" aria-pressed="true" data-t="move" hidden></button>
+  <button id="add" class="pick" aria-pressed="false" data-t="add" hidden></button>
   <button id="remove" class="pick" aria-pressed="false" data-t="remove" hidden></button>
   <button id="point" class="pick" aria-pressed="false" data-t="point" hidden></button>
+  <button id="road" class="pick" aria-pressed="false" data-t="road" hidden></button>
   <button id="clear" class="pick" disabled data-t="clear" hidden></button>
   <button id="refresh" class="pick" data-t="refresh" hidden></button>
   <button id="out" data-a="zoomOut">－</button>
@@ -113,6 +136,7 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
       <li><label class="layer"><input type="checkbox" id="show-regions" checked><i style="border-color:#55ff55"></i><span data-t="regions"></span></label></li>
       <li><label class="layer"><input type="checkbox" id="show-facilities" checked><i style="border-color:#ff55ff"></i><span data-t="facilities"></span></label></li>
       <li><label class="layer"><input type="checkbox" id="show-claims"><i style="border-color:#ffff55"></i><span data-t="claims"></span></label></li>
+      <li id="heights-row" hidden><label class="layer"><input type="checkbox" id="show-heights"><i style="border-color:#ff9955"></i><span data-t="heights"></span></label></li>
       <li id="players-row" hidden><label class="layer"><input type="checkbox" id="show-players" checked><i style="border-color:#55ffff"></i><span data-t="players"></span></label></li>
     </ul>
     <ul id="drawings"></ul>
@@ -153,7 +177,13 @@ const FAR_FRESH = 300_000, EMPTY_FRESH = 600_000, PER_SECOND = 8, BURST = 24, BA
 const KEPT = 48;
 let frame = 0;
 let key = '', info = null, world = '', scale = 2, cx = 0, cz = 0;
-let from, to, adding = true, moving = false, pan, pinch, fetching = 0, waiting = false;
+let from, to, adding = true, moving = true, pan, pinch, fetching = 0, waiting = false;
+const TODO = '#ffd500'; // the colour of the layer of roads still to pave; only those are cut or merged
+let area = null, areaFrom = null, boxing = false, plan = null, guide = null, roadMode = false, chosen = null, grab = null;
+/* what the page remembers between visits: where the map was, and the choices of road editing */
+const remembered = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch (e) { return fallback; } };
+const remember = (name, value) => { try { localStorage.setItem(name, JSON.stringify(value)); } catch (e) {} };
+let savedAt = 0;
 const picked = new Set(), regions = new Map();
 /* outlines of regions, facilities and claims, by world */
 const KINDS = {regions: '#55ff55', facilities: '#ff55ff', claims: '#ffff55'};
@@ -190,7 +220,12 @@ async function load(first) {
   }
   const names = Object.keys(info.worlds);
   $('world').replaceChildren(...names.map(n => new Option(n, n)));
-  if (first && info.world) go(info.world, info.center);
+  if (first && info.world) {
+    go(info.world, info.center);
+    // Back where the map was, at the zoom it was; the code's own centre only when nothing is remembered.
+    const view = remembered('map-view', null);
+    if (view && view.world === world && LEVELS.includes(view.scale)) { cx = view.cx; cz = view.cz; scale = view.scale; later(); }
+  }
   else go(names.includes(world) ? world : names[0], names.includes(world) ? null : info.worlds[names[0]]);
   if (info.drawing) setTimeout(poll, 2000);
 }
@@ -207,6 +242,7 @@ function go(name, chunk) {
 function state() {
   const on = picking();
   document.querySelectorAll('.pick').forEach(e => e.hidden = !on);
+  $('road').hidden = !(on && info.edit);
   $('title').textContent = world || text('title');
   $('status').textContent = on ? (info.drawing ? text('redrawing') : text('selecting', world)) : text('readonly');
   canvas.style.cursor = on && !moving ? 'crosshair' : 'grab';
@@ -244,6 +280,56 @@ function mayFetch() {
 const lasts = r => r.empty ? EMPTY_FRESH : scale < 1 ? FAR_FRESH : FRESH;
 
 /** The picture of a region, fetched when it is first seen and again when it is old. */
+/* heights (from tokaTerrain): a colour ramp from low to high with a line at every 8 blocks of height, per region */
+const HEIGHT_LOW = -64, HEIGHT_SPAN = 384, CONTOUR = 8;
+const heightPics = new Map();
+function heightPic(rx, rz) {
+  const name = `${world}/${rx},${rz}`;
+  let h = heightPics.get(name);
+  if (!h) heightPics.set(name, h = {at: 0, image: null, busy: false, empty: false});
+  if (!h.busy && Date.now() - h.at > (h.empty ? EMPTY_FRESH : FRESH) && fetching < MAX_FETCHES && mayFetch()) fetchHeights(h, world, rx, rz);
+  return h;
+}
+async function fetchHeights(h, of, rx, rz) {
+  h.busy = true;
+  fetching++;
+  try {
+    const response = await api(`/api/heights?world=${encodeURIComponent(of)}&x=${rx}&z=${rz}`);
+    h.empty = response.status !== 200;
+    if (!h.empty) readHeights(h, await response.arrayBuffer());
+    else h.image = null;
+    h.at = Date.now();
+  } catch (error) {
+    if (error.status === 429) held = Date.now() + BACK_OFF;
+    h.at = Date.now() - FRESH + 5000;
+  }
+  h.busy = false;
+  fetching--;
+  later();
+}
+function readHeights(h, buffer) {
+  const data = new DataView(buffer), grid = new Int16Array(REGION * REGION).fill(-32768);
+  for (let n = data.getInt32(0), at = 4; n > 0; n--, at += 514) {
+    const index = data.getInt16(at), left = (index & 31) * 16, top = (index >> 5) * 16;
+    for (let i = 0; i < 256; i++) grid[(top + (i >> 4)) * REGION + left + (i & 15)] = data.getInt16(at + 2 + i * 2);
+  }
+  const image = new ImageData(REGION, REGION), px = image.data;
+  for (let i = 0; i < grid.length; i++) {
+    const y = grid[i];
+    if (y === -32768) continue;
+    const t = Math.max(0, Math.min(1, (y - HEIGHT_LOW) / HEIGHT_SPAN)), hue = (1 - t) * 240;
+    const c = (n) => { const k = (n + hue / 30) % 12; return Math.round(255 * (.5 - .5 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    /* lightness .5, saturation 1: hsl to rgb */
+    px[i * 4] = c(0); px[i * 4 + 1] = c(8); px[i * 4 + 2] = c(4);
+    const band = Math.floor(y / CONTOUR), right = (i % REGION) < REGION - 1 ? grid[i + 1] : -32768, below = i + REGION < grid.length ? grid[i + REGION] : -32768;
+    const line = (right !== -32768 && Math.floor(right / CONTOUR) !== band) || (below !== -32768 && Math.floor(below / CONTOUR) !== band);
+    if (line) { px[i * 4] >>= 2; px[i * 4 + 1] >>= 2; px[i * 4 + 2] >>= 2; px[i * 4 + 3] = 230; }
+    else px[i * 4 + 3] = 110;
+  }
+  h.image ??= Object.assign(document.createElement('canvas'), {width: REGION, height: REGION});
+  h.image.getContext('2d').putImageData(image, 0, 0);
+}
+
 function region(rx, rz) {
   const name = `${world}/${rx},${rz}`;
   let r = regions.get(name);
@@ -397,15 +483,37 @@ function switches(list) {
 }
 
 /** Lines and named points, over everything else; a block's middle is where its line runs. */
+/** The two ends of a road on screen. A road runs through the whole block at each end, so the line goes to the block's edge, not its middle. */
+function reach2(line) {
+  const [a, b] = line.length > 1 ? line : [line[0], line[0]];
+  if (a[1] === b[1]) { const lo = Math.min(a[0], b[0]), hi = Math.max(a[0], b[0]); return [[sx(lo), sz(a[1] + .5)], [sx(hi + 1), sz(a[1] + .5)]]; }
+  const lo = Math.min(a[1], b[1]), hi = Math.max(a[1], b[1]);
+  return [[sx(a[0] + .5), sz(lo)], [sx(a[0] + .5), sz(hi + 1)]];
+}
 function drawings(list) {
   const thick = Math.max(2, sx(2) - sx(0));
   g.lineCap = g.lineJoin = 'round';
   for (const drawing of list) {
     if (hidden.has(drawing.name)) continue;
     g.strokeStyle = drawing.color;
+    // A drawing that says how wide its roads are is drawn that wide, always: the width in blocks times the zoom.
+    if (drawing.widths) {
+      g.globalAlpha = .8;
+      (drawing.lines ?? []).forEach((line, i) => {
+        g.lineWidth = Math.max(2, (drawing.widths[i] ?? 5) * scale);
+        g.lineCap = 'butt';
+        g.beginPath();
+        const [from, to] = reach2(line);
+        g.moveTo(from[0], from[1]);
+        g.lineTo(to[0], to[1]);
+        g.stroke();
+      });
+      g.globalAlpha = 1;
+      g.lineCap = 'round';
+    }
     g.lineWidth = Math.min(thick, 6);
     g.beginPath();
-    for (const line of drawing.lines ?? [])
+    if (!drawing.widths) for (const line of drawing.lines ?? [])
       line.forEach(([x, z], i) => {
         g[i ? 'lineTo' : 'moveTo'](sx(x + .5), sz(z + .5));
         if (line.length === 1) g.lineTo(sx(x + .5), sz(z + .5));
@@ -433,6 +541,7 @@ function drawings(list) {
 let roster = [], rosterAt = 0, rosterWorld = '';
 function players() {
   $('players-row').hidden = !info?.players;
+  $('heights-row').hidden = !info?.heights;
   if (!info?.players || !$('show-players').checked) return;
   if (Date.now() - rosterAt > 4000 || rosterWorld !== world) {
     rosterAt = Date.now();
@@ -576,6 +685,486 @@ async function mark(e) {
   } catch (error) { $('message').textContent = error.message; }
 }
 
+/* road editing: a draft of one road (picked or new), the part of it that moves, and the placing of a new road */
+/* a finger needs bigger targets than a mouse; it follows the device that touched last, so a touch laptop works for both */
+let coarse = matchMedia('(pointer: coarse)').matches;
+const history = [];
+let sideWas = false;
+let nudged = 0;
+let part = 'mid', placing = null, kind = remembered('road-kind', 'g');
+
+/* every straight road drawn: roads still to pave carry their id, the existing ones do not */
+function lines() {
+  if (grab?.lines) return grab.lines;
+  const found = [];
+  for (const d of outline(world)?.overlays ?? [])
+    if (!hidden.has(d.name)) d.lines?.forEach((l, i) => { if (l.length === 2) found.push({id: d.ids?.[i], a: l[0].slice(), b: l[1].slice(), width: d.widths?.[i] ?? 5, todo: d.color === TODO}); });
+  return found;
+}
+const roads = () => lines().filter(l => l.id);
+const spot = p => [sx(p[0] + .5), sz(p[1] + .5)];
+const middle = c => [(c.a[0] + c.b[0]) >> 1, (c.a[1] + c.b[1]) >> 1];
+const upright = c => c.a[0] === c.b[0];
+function reach(x, y, a, b) {
+  const [ax, ay] = spot(a), [bx, by] = spot(b), dx = bx - ax, dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(x - ax - t * dx, y - ay - t * dy);
+}
+
+/* snapping: ends meet the road they run into, and a road lines up with a neighbour within a few blocks */
+const reachBlocks = () => Math.max(2, Math.ceil((coarse ? 16 : 9) / scale));
+let snapped = false;
+function snapTo(value, candidates) {
+  snapped = false;
+  if (!$('rSnap').checked) return value;
+  let best = value, gap = reachBlocks() + 1;
+  for (const c of candidates) if (Math.abs(c - value) < gap) { gap = Math.abs(c - value); best = c; snapped = true; }
+  return best;
+}
+/**
+ * Where a neighbour could be flush with this road. Along it: the ends of the roads running the same way, so ends line up.
+ * Across it: beside a road that runs the same way, edge to edge (5 apart, 11 for an arterial).
+ */
+function ends(c, along) {
+  const vertical = upright(c), out = [], mine = c.fresh ? (kind === 'a' ? 11 : 5) : c.width ?? 5;
+  for (const l of lines()) {
+    if (l.id === c.id) continue;
+    const same = vertical ? l.a[0] === l.b[0] : l.a[1] === l.b[1];
+    if (!same) continue;
+    const at = vertical ? l.a[0] : l.a[1];
+    if (along) out.push(vertical ? l.a[1] : l.a[0], vertical ? l.b[1] : l.b[0]);
+    else { const half = Math.ceil((mine + (l.width ?? 5)) / 2); out.push(at - half, at + half); }
+  }
+  return out;
+}
+/**
+ * One pool for every snap (an end, the middle, a new road): the centre lines of all the roads, where they end,
+ * and the set points. So a crossing, a T and a meeting of ends all catch the same way.
+ */
+function pool(c, xAxis) {
+  const out = [];
+  for (const l of lines()) {
+    if (c && l.id === c.id) continue;
+    const ends = xAxis ? [l.a[0], l.b[0]] : [l.a[1], l.b[1]];
+    out.push(...ends);
+  }
+  for (const p of anchors) out.push(xAxis ? p.x : p.z);
+  return out;
+}
+/**
+ * A coordinate along the road. Where it meets a road that goes on past it, the end stops at that road's centre.
+ * Where it meets a road that ends there too (a corner), it stops at the far edge instead, so the corner is not left bitten off.
+ */
+function snapAlong(c, value) {
+  const vertical = upright(c), at = vertical ? c.a[0] : c.a[1], axis = vertical ? 1 : 0, low = value < (c.a[axis] + c.b[axis]) / 2;
+  const corners = [], skip = new Set();
+  for (const l of lines()) {
+    if (l.id === c.id || (vertical ? l.a[1] !== l.b[1] : l.a[0] !== l.b[0])) continue;
+    const spanLo = Math.min(l.a[1 - axis], l.b[1 - axis]), spanHi = Math.max(l.a[1 - axis], l.b[1 - axis]);
+    if (Math.abs(spanLo - at) > 1 && Math.abs(spanHi - at) > 1) continue;
+    // l stops at this road's line: a corner (or a T the other way)
+    if (at - spanLo > 1 && spanHi - at > 1) continue;
+    const centre = l.a[axis], half = Math.floor((l.width ?? 5) / 2);
+    skip.add(centre);
+    corners.push(centre + (low ? -half : half));
+  }
+  const rest = pool(c, !vertical).filter(v => !skip.has(v));
+  return snapTo(value, rest.concat(corners, ends(c, true)));
+}
+/** A coordinate across the road: the lines of the roads beside it and their edge-to-edge places. */
+function snapAcross(c, value) {
+  const vertical = upright(c);
+  return snapTo(value, pool(c, vertical).concat(ends(c, false)));
+}
+
+/** Moves a part of the draft by a block position: an end slides along the road, the middle moves it sideways. */
+function putPart(c, which, [bx, bz]) {
+  const vertical = upright(c);
+  if (which === 'mid') {
+    const to = snapAcross(c, vertical ? bx : bz);
+    guide = snapped ? {vertical, value: to} : null;
+    const delta = to - (vertical ? c.a[0] : c.a[1]);
+    for (const end of [c.a, c.b]) end[vertical ? 0 : 1] += delta;
+  } else {
+    const end = which === 'a' ? c.a : c.b;
+    end[vertical ? 1 : 0] = snapAlong(c, vertical ? bz : bx);
+    guide = snapped ? {vertical: !vertical, value: end[vertical ? 1 : 0]} : null;
+  }
+}
+function nudge(delta) {
+  if (!chosen) return;
+  const vertical = upright(chosen);
+  if (part === 'mid') for (const end of [chosen.a, chosen.b]) end[vertical ? 0 : 1] += delta;
+  else (part === 'a' ? chosen.a : chosen.b)[vertical ? 1 : 0] += delta;
+  chosen.dirty = true;
+  roadPanel();
+  later();
+  clearTimeout(nudged);
+  nudged = setTimeout(applyRoad, 900);
+}
+
+/** A press in road mode: on a handle of the road picked it starts a drag, elsewhere it picks the road nearest. */
+function roadDown(e) {
+  if (placing) return false;
+  const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (chosen) for (const [which, p] of [['a', chosen.a], ['b', chosen.b], ['mid', middle(chosen)]])
+    if (Math.hypot(spot(p)[0] - x, spot(p)[1] - y) < (coarse ? 32 : 20)) {
+      part = which;
+      grab = {at: blockAt(e), from: {a: chosen.a.slice(), b: chosen.b.slice()}};
+      grab.lines = lines();
+      roadPanel();
+      return true;
+    }
+  return false;
+}
+/** A tap on a road picks it. Moving the map never lets go of the road in hand; only Cancel does. */
+function roadPick(e) {
+  const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, gap = coarse ? 28 : 16;
+  for (const road of roads()) { const d = reach(x, y, road.a, road.b); if (d < gap) { gap = d; best = road; } }
+  // A tap near the road in hand keeps it; it never jumps to a neighbour.
+  if (chosen && reach(x, y, chosen.a, chosen.b) < gap + 6) return;
+  if (!best) return;
+  settle();
+  chosen = {...best, from: {a: best.a.slice(), b: best.b.slice()}, dirty: false};
+  part = 'mid';
+  roadPanel();
+  later();
+}
+function roadMove(e) {
+  const f = grab.from, [bx, bz] = blockAt(e);
+  chosen.a = f.a.slice();
+  chosen.b = f.b.slice();
+  // The middle moves by how far the finger went, not to where it is.
+  putPart(chosen, part, part === 'mid' ? [f.a[0] + bx - grab.at[0], f.a[1] + bz - grab.at[1]] : [bx, bz]);
+  chosen.dirty = true;
+  roadPanel();
+  later();
+}
+/** A tap while a new road is being placed: first the start, then the end, which lines up along the longer way. */
+function roadPoint(e) {
+  const [bx, bz] = blockAt(e), at = [snapTo(bx, pool(null, true)), snapTo(bz, pool(null, false))];
+  if (placing === 'a') { placing = {start: at}; roadPanel(); later(); return; }
+  const s = placing.start, horizontal = Math.abs(at[0] - s[0]) >= Math.abs(at[1] - s[1]);
+  const end = horizontal ? [at[0], s[1]] : [s[0], at[1]];
+  if (end[0] === s[0] && end[1] === s[1]) return;
+  chosen = {id: 'w' + Date.now().toString(36).slice(-5), a: s, b: end, from: null, dirty: true, fresh: true};
+  placing = null;
+  part = 'b';
+  roadPanel();
+  later();
+  applyRoad();
+}
+function startPlacing() {
+  settle();
+  chosen = null;
+  placing = 'a';
+  roadPanel();
+  later();
+}
+function cancelRoad() {
+  settle();
+  area = areaFrom = plan = null;
+  boxing = false;
+  chosen = null;
+  placing = null;
+  roadPanel();
+  later();
+}
+async function roadCall(body, id, check) {
+  try {
+    await api('/api/road', {method: 'POST', body});
+    $('message').textContent = text('roadSent', id);
+    verify(check, 0);
+  } catch (error) { $('message').textContent = error.message; }
+}
+/** The server does the change a moment later; the picture tells whether it took. */
+function verify(check, tries) {
+  setTimeout(() => {
+    outlines.forEach(o => o.at = 0);
+    later();
+    setTimeout(() => {
+      if (check()) { $('message').textContent = text('roadApplied'); return; }
+      if (tries < 3) verify(check, tries + 1); else $('message').textContent = text('roadFailed');
+    }, 1200);
+  }, 1500);
+}
+/** Whatever is half done is sent now: nothing is lost by picking another road, leaving the mode or closing the page. */
+function settle() {
+  clearTimeout(nudged);
+  applyRoad();
+}
+/** The picture follows at once; the server's own copy replaces it a moment later. */
+function show(c) {
+  for (const d of outline(world)?.overlays ?? []) {
+    const i = d.ids ? d.ids.indexOf(c.id) : -1;
+    if (i >= 0) d.lines[i] = [c.a.slice(), c.b.slice()];
+  }
+}
+function applyRoad() {
+  const c = chosen;
+  if (!c || !c.dirty) return;
+  show(c);
+  const same = r => r.id === c.id && r.a.join() === c.a.join() && r.b.join() === c.b.join();
+  const body = (c.fresh ? ['add', c.id, ...c.a, ...c.b, kind] : ['edit', c.id, ...c.a, ...c.b]).join(',');
+  history.push(c.fresh ? {op: 'add', id: c.id} : {op: 'edit', id: c.id, a: c.from.a.slice(), b: c.from.b.slice()});
+  if (history.length > 50) history.shift();
+  roadCall(body, c.id, () => roads().some(same));
+  c.from = {a: c.a.slice(), b: c.b.slice()};
+  c.dirty = c.fresh = false;
+  roadPanel();
+}
+/** The step before: an edit goes back to the ends it had, an added road is taken away again. */
+function undoRoad() {
+  const last = history.pop();
+  if (!last) return;
+  clearTimeout(nudged);
+  if (last.op === 'batch') { undoBatch(last); roadPanel(); return; }
+  if (last.op === 'add') {
+    roadCall('remove,' + last.id, last.id, () => !roads().some(r => r.id === last.id));
+    if (chosen?.id === last.id) chosen = null;
+  } else {
+    show({id: last.id, a: last.a, b: last.b});
+    roadCall(['edit', last.id, ...last.a, ...last.b].join(','), last.id, () => roads().some(r => r.id === last.id && r.a.join() === last.a.join() && r.b.join() === last.b.join()));
+    if (chosen?.id === last.id) chosen = {...chosen, a: last.a.slice(), b: last.b.slice(), from: {a: last.a.slice(), b: last.b.slice()}, dirty: false};
+  }
+  roadPanel();
+  later();
+}
+function removeRoad() {
+  const c = chosen;
+  if (!c || c.fresh || !confirm(text('roadConfirm', c.id))) return;
+  roadCall('remove,' + c.id, c.id, () => !roads().some(r => r.id === c.id));
+  chosen = null;
+  roadPanel();
+}
+/** What the panel shows: the road in hand, its ends, and which part the arrows move. */
+function roadPanel() {
+  $('roadbar').hidden = !roadMode;
+  if (!roadMode) return;
+  const c = chosen;
+  $('rid').textContent = c ? c.id : '';
+  $('rinfo').textContent = c ? `A ${c.a.join(', ')}  B ${c.b.join(', ')}  ${text('roadLength', Math.abs(c.a[0] - c.b[0]) + Math.abs(c.a[1] - c.b[1]) + 1)}` : '';
+  $('rhint').textContent = plan ? plan.text : boxing ? text('roadBoxHint') : placing === 'a' ? text('roadStart') : placing ? text('roadEnd') : c ? '' : text('roadPick');
+  $('rOk').hidden = !plan;
+  $('rBox').setAttribute('aria-pressed', boxing);
+  $('raxis').textContent = c ? text(part === 'mid' ? 'roadSide' : 'roadAlong') : '';
+  for (const id of ['a', 'b', 'mid']) $('r-' + id).setAttribute('aria-pressed', !!c && part === id);
+  for (const id of ['r-a', 'r-b', 'r-mid', 'rn-5', 'rn-1', 'rp1', 'rp5']) $(id).disabled = !c;
+  $('rUndo').disabled = !history.length;
+  $('rCancel').disabled = !c && !placing && !plan && !boxing;
+  $('rDel').disabled = !c || c.fresh;
+  $('rGeneral').setAttribute('aria-pressed', kind === 'g');
+  $('rArterial').setAttribute('aria-pressed', kind === 'a');
+  $('rKind').hidden = !(c && c.fresh) && !placing;
+}
+/* area tools: cut away what lies inside a box, and merge pieces that lie on one line */
+const MOST = 100;
+const kindOf = r => (r.width ?? 5) >= 11 ? 'a' : 'g';
+const todoRoads = () => lines().filter(l => l.id && l.todo);
+/** What is left of a road after the box takes its part: null when the box misses its centre line, else the pieces kept. */
+function cutBox(r, b) {
+  const horizontal = r.a[1] === r.b[1], v = horizontal ? r.a[1] : r.a[0], k = horizontal ? 0 : 1;
+  const [c1, c2] = horizontal ? [b[1], b[3]] : [b[0], b[2]], [s1, s2] = horizontal ? [b[0], b[2]] : [b[1], b[3]];
+  const lo = Math.min(r.a[k], r.b[k]), hi = Math.max(r.a[k], r.b[k]);
+  if (v < c1 || v > c2 || hi < s1 || lo > s2) return null;
+  const keep = [];
+  if (lo < s1) keep.push([lo, s1 - 1]);
+  if (hi > s2) keep.push([s2 + 1, hi]);
+  return keep.map(([p, q]) => horizontal ? [[p, v], [q, v]] : [[v, p], [v, q]]);
+}
+function freshId(taken) {
+  let n = Date.now() % 1679616;
+  while (taken.has('w' + n.toString(36))) n++;
+  taken.add('w' + n.toString(36));
+  return 'w' + n.toString(36);
+}
+function planBox() {
+  if (!area) return;
+  const taken = new Set(roads().map(r => r.id)), ops = [], touched = [];
+  let gone = 0, cut = 0, split = 0;
+  for (const r of todoRoads()) {
+    const keep = cutBox(r, area);
+    if (!keep) continue;
+    touched.push(r);
+    const from = {a: r.a.slice(), b: r.b.slice()};
+    if (!keep.length) { ops.push({type: 'remove', id: r.id, from, kind: kindOf(r)}); gone++; continue; }
+    ops.push({type: 'edit', id: r.id, a: keep[0][0], b: keep[0][1], from});
+    if (keep.length === 1) cut++;
+    else { ops.push({type: 'add', id: freshId(taken), a: keep[1][0], b: keep[1][1], kind: kindOf(r), width: r.width}); split++; }
+  }
+  if (!ops.length) { plan = null; area = null; $('message').textContent = text('roadNothing'); roadPanel(); later(); return; }
+  if (ops.length > MOST) { plan = null; area = null; $('message').textContent = text('roadTooMany', MOST); roadPanel(); later(); return; }
+  plan = {ops, touched, text: text('roadPlanBox', touched.length, gone, cut, split)};
+  roadPanel();
+  later();
+}
+/** Pieces of one line, same width, touching or overlapping, become one. */
+function planMerge() {
+  const groups = new Map();
+  for (const r of todoRoads()) {
+    const horizontal = r.a[1] === r.b[1], key = [horizontal ? 'h' : 'v', horizontal ? r.a[1] : r.a[0], r.width ?? 5].join();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({r, horizontal, lo: Math.min(...(horizontal ? [r.a[0], r.b[0]] : [r.a[1], r.b[1]])), hi: Math.max(...(horizontal ? [r.a[0], r.b[0]] : [r.a[1], r.b[1]]))});
+  }
+  const ops = [], touched = [];
+  let sets = 0, removed = 0;
+  const flush = run => {
+    if (run.length < 2) return;
+    const keeper = run[0].r, horizontal = run[0].horizontal, v = horizontal ? keeper.a[1] : keeper.a[0], lo = Math.min(...run.map(m => m.lo)), hi = Math.max(...run.map(m => m.hi));
+    ops.push({type: 'edit', id: keeper.id, a: horizontal ? [lo, v] : [v, lo], b: horizontal ? [hi, v] : [v, hi], from: {a: keeper.a.slice(), b: keeper.b.slice()}});
+    for (const m of run) touched.push(m.r);
+    for (const m of run.slice(1)) ops.push({type: 'remove', id: m.r.id, from: {a: m.r.a.slice(), b: m.r.b.slice()}, kind: kindOf(m.r)});
+    sets++;
+    removed += run.length - 1;
+  };
+  for (const list of groups.values()) {
+    list.sort((x, y) => x.lo - y.lo);
+    let run = [], end = -Infinity;
+    for (const m of list) {
+      if (run.length && m.lo <= end + 1) { run.push(m); end = Math.max(end, m.hi); }
+      else { flush(run); run = [m]; end = m.hi; }
+    }
+    flush(run);
+  }
+  area = null;
+  if (!ops.length) { plan = null; $('message').textContent = text('roadNothing'); roadPanel(); later(); return; }
+  if (ops.length > MOST * 2) { plan = null; $('message').textContent = text('roadTooMany', MOST * 2); roadPanel(); later(); return; }
+  plan = {ops, touched, text: text('roadPlanMerge', sets, removed)};
+  boxing = false;
+  roadPanel();
+  later();
+}
+const bodyOf = o => o.type === 'remove' ? 'remove,' + o.id : [o.type, o.id, ...o.a, ...o.b, ...(o.type === 'add' ? [o.kind] : [])].join(',');
+/** The picture follows the change at once. */
+function drop(id) { for (const d of outline(world)?.overlays ?? []) { const i = d.ids ? d.ids.indexOf(id) : -1; if (i >= 0) { d.ids.splice(i, 1); d.lines.splice(i, 1); d.widths?.splice(i, 1); } } }
+function put(o) { const d = (outline(world)?.overlays ?? []).find(x => x.color === TODO && x.ids); if (d) { d.ids.push(o.id); d.lines.push([o.a.slice(), o.b.slice()]); d.widths?.push(o.width ?? (o.kind === 'a' ? 11 : 5)); } }
+async function runPlan() {
+  if (!plan) return;
+  const ops = plan.ops, steps = [];
+  plan = null;
+  area = null;
+  boxing = false;
+  roadPanel();
+  $('message').textContent = text('roadWorking', ops.length);
+  try {
+    for (const o of ops) {
+      await api('/api/road', {method: 'POST', body: bodyOf(o)});
+      if (o.type === 'remove') { drop(o.id); steps.push({op: 'remove', id: o.id, a: o.from.a, b: o.from.b, kind: o.kind}); }
+      else if (o.type === 'add') { put(o); steps.push({op: 'add', id: o.id}); }
+      else { show(o); steps.push({op: 'edit', id: o.id, a: o.from.a, b: o.from.b}); }
+      later();
+    }
+  } catch (error) { $('message').textContent = error.message; }
+  if (steps.length) { history.push({op: 'batch', steps}); if (history.length > 50) history.shift(); }
+  chosen = null;
+  roadPanel();
+  verify(() => ops.every(o => o.type === 'remove' ? !roads().some(r => r.id === o.id) : roads().some(r => r.id === o.id && r.a.join() === o.a.join() && r.b.join() === o.b.join())), 0);
+}
+/** A whole batch goes back: the roads cut away return, the pieces added leave, the ends cut back are put as they were. */
+async function undoBatch(last) {
+  try {
+    for (const step of last.steps.slice().reverse()) {
+      const body = step.op === 'add' ? 'remove,' + step.id : step.op === 'remove' ? ['add', step.id, ...step.a, ...step.b, step.kind].join(',') : ['edit', step.id, ...step.a, ...step.b].join(',');
+      await api('/api/road', {method: 'POST', body});
+      if (step.op === 'add') drop(step.id);
+      else if (step.op === 'remove') put({id: step.id, a: step.a, b: step.b, kind: step.kind});
+      else show({id: step.id, a: step.a, b: step.b});
+      later();
+    }
+    $('message').textContent = text('roadApplied');
+  } catch (error) { $('message').textContent = error.message; }
+  verify(() => true, 3);
+}
+function roadMarks() {
+  if (!roadMode) return;
+  anchorsFresh();
+  g.lineCap = 'round';
+  g.font = getComputedStyle(document.body).font;
+  g.textAlign = 'center';
+  if (placing && placing.start) {
+    const [x, y] = spot(placing.start);
+    g.beginPath();
+    g.arc(x, y, 12, 0, 7);
+    g.fillStyle = '#55ffff';
+    g.fill();
+  }
+  if (guide && grab) {
+    // the line the road has caught on: it runs the whole screen so it is plain what it lines up with
+    g.save();
+    g.strokeStyle = '#ff55ff';
+    g.lineWidth = 2;
+    g.setLineDash([8, 6]);
+    g.beginPath();
+    if (guide.vertical) { const x = sx(guide.value + .5); g.moveTo(x, 0); g.lineTo(x, canvas.height); }
+    else { const y = sz(guide.value + .5); g.moveTo(0, y); g.lineTo(canvas.width, y); }
+    g.stroke();
+    g.restore();
+  }
+  if (area) {
+    g.save();
+    g.fillStyle = '#ff5555';
+    g.globalAlpha = .18;
+    g.fillRect(sx(area[0]), sz(area[1]), sx(area[2] + 1) - sx(area[0]), sz(area[3] + 1) - sz(area[1]));
+    g.globalAlpha = 1;
+    g.strokeStyle = '#ff5555';
+    g.lineWidth = 2;
+    g.setLineDash([10, 6]);
+    g.strokeRect(sx(area[0]), sz(area[1]), sx(area[2] + 1) - sx(area[0]), sz(area[3] + 1) - sz(area[1]));
+    g.restore();
+  }
+  if (plan) {
+    // every road the plan touches, in red
+    g.save();
+    g.strokeStyle = '#ff3333';
+    g.globalAlpha = .55;
+    g.lineCap = 'butt';
+    for (const r of plan.touched) {
+      g.lineWidth = Math.max(3, (r.width ?? 5) * scale);
+      const [from, to] = reach2([r.a, r.b]);
+      g.beginPath();
+      g.moveTo(from[0], from[1]);
+      g.lineTo(to[0], to[1]);
+      g.stroke();
+    }
+    g.restore();
+  }
+  if (!chosen) return;
+  const [ax, ay] = spot(chosen.a), [bx, by] = spot(chosen.b);
+  g.strokeStyle = chosen.fresh ? '#55ffff' : '#fff';
+  g.lineWidth = Math.max(4, (chosen.fresh ? (kind === 'a' ? 11 : 5) : chosen.width ?? 5) * scale);
+  g.lineCap = 'butt';
+  g.globalAlpha = .55;
+  g.beginPath();
+  const [from, to] = reach2([chosen.a, chosen.b]);
+  g.moveTo(from[0], from[1]);
+  g.lineTo(to[0], to[1]);
+  g.stroke();
+  g.globalAlpha = 1;
+  g.lineCap = 'round';
+  const size = coarse ? 17 : 12;
+  for (const [which, p] of [['a', chosen.a], ['b', chosen.b], ['mid', middle(chosen)]]) {
+    const [x, y] = spot(p);
+    g.beginPath();
+    g.arc(x, y, size, 0, 7);
+    g.fillStyle = part === which ? '#55ff55' : '#fff';
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = '#000';
+    g.stroke();
+    g.fillStyle = '#000';
+    g.textBaseline = 'middle';
+    g.fillText(which === 'mid' ? '+' : which.toUpperCase(), x, y + 1);
+  }
+  g.fillStyle = '#fff';
+  g.strokeStyle = '#000';
+  g.lineWidth = 3;
+  g.textBaseline = 'alphabetic';
+  const [mx, my] = spot(middle(chosen));
+  g.strokeText(chosen.id, mx, my - size - 6);
+  g.fillText(chosen.id, mx, my - size - 6);
+}
+
 function draw() {
   if (canvas.width !== view.clientWidth || canvas.height !== view.clientHeight) {
     canvas.width = view.clientWidth;
@@ -598,6 +1187,14 @@ function draw() {
       const x = sx(rx * REGION), z = sz(rz * REGION);
       g.drawImage(r.image, x, z, sx((rx + 1) * REGION) - x, sz((rz + 1) * REGION) - z);
     }
+  if (info?.heights && $('show-heights').checked)
+    for (let rx = Math.floor(left / REGION); rx <= Math.floor(right / REGION); rx++)
+      for (let rz = Math.floor(top / REGION); rz <= Math.floor(bottom / REGION); rz++) {
+        const h = heightPic(rx, rz);
+        if (!h.image) continue;
+        const x = sx(rx * REGION), z = sz(rz * REGION);
+        g.drawImage(h.image, x, z, sx((rx + 1) * REGION) - x, sz((rz + 1) * REGION) - z);
+      }
   forget();
   if (scale >= 1) {
     g.strokeStyle = 'rgba(0,0,0,.28)';
@@ -607,7 +1204,9 @@ function draw() {
     for (let z = Math.ceil(top / 16) * 16; z <= bottom; z += 16) { g.moveTo(0, sz(z) + .5); g.lineTo(canvas.width, sz(z) + .5); }
     g.stroke();
   }
+  if (Date.now() - savedAt > 700 && world) { savedAt = Date.now(); remember('map-view', {world, cx, cz, scale}); }
   overlays();
+  roadMarks();
   players();
   if (picking()) {
     layer(info.claims, '--claim', true);
@@ -649,16 +1248,19 @@ function fingers() {
 }
 
 canvas.onpointerdown = e => {
+  coarse = e.pointerType === 'touch' || e.pointerType === 'pen' && coarse;
   canvas.setPointerCapture(e.pointerId);
   touches.set(e.pointerId, {x: e.clientX, y: e.clientY});
   if (touches.size === 2) {
     // A second finger turns the gesture into zooming; the half-made selection is dropped.
-    from = pan = tap = null;
+    from = pan = tap = areaFrom = null;
     pinch = {...fingers(), scale};
     later();
   } else if (touches.size === 1) {
     // In point mode a drag still moves the map; only a press that stays where it was marks.
     // Where the map is only moved or looked at, a press that stays asks about the place.
+    if (roadMode && boxing && e.button === 0) { const at = blockAt(e); areaFrom = at; area = [...at, ...at]; plan = null; roadPanel(); e.preventDefault(); tap = pan = null; later(); return; }
+    if (roadMode && e.button === 0 && roadDown(e)) { e.preventDefault(); tap = pan = null; return; }
     tap = (!picking() || moving || pointing) && e.button === 0 ? {x: e.clientX, y: e.clientY} : null;
     if (!picking() || moving || pointing || e.button === 1) { e.preventDefault(); pan = {x: e.clientX, y: e.clientY}; }
     else if (e.button === 0) { from = to = at(e); later(); }
@@ -676,6 +1278,8 @@ canvas.onpointermove = e => {
     pinch.y = now.y;
     return;
   }
+  if (areaFrom) { const [x, z] = blockAt(e); area = [Math.min(areaFrom[0], x), Math.min(areaFrom[1], z), Math.max(areaFrom[0], x), Math.max(areaFrom[1], z)]; later(); return; }
+  if (grab) { roadMove(e); return; }
   if (pan) {
     shift(pan.x - e.clientX, pan.y - e.clientY);
     pan = {x: e.clientX, y: e.clientY};
@@ -690,9 +1294,26 @@ canvas.onpointermove = e => {
   if (from && (to[0] !== x || to[1] !== z)) { to = [x, z]; later(); }
 };
 function release(e, keep) {
+  if (areaFrom) {
+    areaFrom = null;
+    touches.delete(e.pointerId);
+    if (keep) planBox(); else area = null;
+    return;
+  }
+  if (grab) {
+    grab = null;
+    guide = null;
+    tap = null;
+    touches.delete(e.pointerId);
+    if (keep) applyRoad();
+    later();
+    return;
+  }
   // a finger moves a little more than a mouse
-  if (keep && tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) {
-    if (pointing && picking()) mark(e);
+  if (keep && tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < (coarse ? 10 : 4)) {
+    if (roadMode && placing) roadPoint(e);
+    else if (roadMode) roadPick(e);
+    else if (pointing && picking()) mark(e);
     else details(...blockAt(e));
   }
   tap = null;
@@ -705,17 +1326,43 @@ function release(e, keep) {
   later();
 }
 canvas.onpointerup = e => release(e, true);
-canvas.onpointercancel = e => release(e, false);
+canvas.onpointercancel = e => release(e, !!grab);
+addEventListener('pagehide', settle);
+addEventListener('visibilitychange', () => { if (document.hidden) settle(); });
 addEventListener('resize', later);
+/* keyboard for the mouse: arrows nudge the part in hand, Esc lets go, Ctrl+Z goes a step back */
+addEventListener('keydown', e => {
+  if (!roadMode || e.target.matches?.('input[type=text],input:not([type]),textarea,select')) return;
+  if (e.key === 'Escape') { cancelRoad(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoRoad(); return; }
+  const step = e.shiftKey ? 5 : 1, move = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[e.key];
+  if (!move || !chosen) return;
+  e.preventDefault();
+  // across the road moves it sideways; along the road moves the end picked (A or B)
+  const vertical = upright(chosen), sideways = vertical ? move[0] !== 0 : move[1] !== 0;
+  if (!sideways && part === 'mid') return;
+  const was = part, delta = sideways ? move[vertical ? 0 : 1] : move[vertical ? 1 : 0];
+  if (sideways) part = 'mid';
+  nudge(delta);
+  part = was;
+});
 /* what has been drawn since is fetched while the page stays open */
 setInterval(() => { if (!document.hidden) later(); }, FRESH);
 setInterval(() => { if (!document.hidden && info?.players && $('show-players').checked) later(); }, 4000);
 
 function mode(value) {
-  moving = value === 'move';
+  roadMode = value === 'road';
+  document.body.classList.toggle('roading', roadMode);
+  const side = document.querySelector('aside');
+  if (roadMode) { sideWas = !side.classList.contains('closed'); side.classList.add('closed'); }
+  else if (sideWas) { side.classList.remove('closed'); sideWas = false; }
+  if (!roadMode) { settle(); chosen = null; grab = null; placing = null; area = areaFrom = plan = null; boxing = false; }
+  roadPanel();
+  $('message').textContent = '';
+  moving = value === 'move' || roadMode;
   pointing = value === 'point';
   if (!moving && !pointing) adding = value === 'add';
-  for (const id of ['move', 'add', 'remove', 'point']) $(id).setAttribute('aria-pressed', id === value);
+  for (const id of ['move', 'add', 'remove', 'point', 'road']) $(id).setAttribute('aria-pressed', id === value);
   canvas.style.cursor = moving ? 'grab' : 'crosshair';
 }
 function use(code) {
@@ -737,7 +1384,22 @@ $('fold').onclick = () => {
 };
 for (const kind of Object.keys(KINDS)) $(`show-${kind}`).onchange = later;
 $('show-players').onchange = later;
+$('show-heights').onchange = later;
 $('point').onclick = () => mode('point');
+$('road').onclick = () => mode('road');
+$('rAdd').onclick = startPlacing;
+$('rCancel').onclick = cancelRoad;
+$('rUndo').onclick = undoRoad;
+$('rBox').onclick = () => { settle(); chosen = null; plan = null; area = null; boxing = !boxing; placing = null; roadPanel(); later(); };
+$('rMerge').onclick = () => { settle(); chosen = null; boxing = false; planMerge(); };
+$('rOk').onclick = runPlan;
+$('rDel').onclick = removeRoad;
+$('rGeneral').onclick = () => { kind = 'g'; remember('road-kind', kind); roadPanel(); };
+$('rArterial').onclick = () => { kind = 'a'; remember('road-kind', kind); roadPanel(); };
+$('rSnap').checked = remembered('road-snap', true);
+$('rSnap').onchange = () => remember('road-snap', $('rSnap').checked);
+for (const id of ['a', 'b', 'mid']) $('r-' + id).onclick = () => { part = id; roadPanel(); later(); };
+for (const [id, delta] of [['rn-5', -5], ['rn-1', -1], ['rp1', 1], ['rp5', 5]]) $(id).onclick = () => nudge(delta);
 $('move').onclick = () => mode('move');
 $('add').onclick = () => mode('add');
 $('remove').onclick = () => mode('remove');

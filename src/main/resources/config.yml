@@ -118,6 +118,9 @@ web:
     sha256: "4a0bab32ebb6ca0525f87024f3adbacf409a74b0fc8373d5345c93b1b7cbb075"
     entry: "zh_hant.otf.woff2"
   # 「線上玩家」圖層：在地圖上標出各世界線上玩家的位置與名稱（旁觀模式的玩家不顯示）；網頁每幾秒更新一次。
+  # 「高度」圖層：用 tokaTerrain 的高度快取在地圖上疊出高低色階與每 8 格一條的等高線（沒有 tokaTerrain 或沒有快取的地方不顯示）。
+  heights:
+    enabled: true
   players:
     enabled: true
     # 伺服器每幾個 tick 更新一次玩家位置（至少 10）。
@@ -135,8 +138,8 @@ web:
     dirty:
       enabled: true
       # 每次處理幾個區塊（有玩家在線時減半）。
-      per-run: 4
+      per-run: 8
       # 每幾個 tick 處理一次（改完需重新啟動）。
-      interval-ticks: 10
+      interval-ticks: 5
       # 佇列最多幾個區塊；滿了會丟掉新的並在日誌提醒（可用 /world redraw 補畫）。
       max-queue: 200000

@@ -56,16 +56,19 @@ final class WebMap implements Listener {
         final String world, owner;
         final int minX, minZ, size;
         final String code;
+        /** Whether the player who opened the page may edit roads from it. */
+        final boolean edit;
         final long expires = System.currentTimeMillis() + LIFETIME;
         final Set<String> claims = ConcurrentHashMap.newKeySet();
         final Set<String> marks = ConcurrentHashMap.newKeySet();
         volatile int done;
-        int proposals, marked;
+        int proposals, marked, edited;
         volatile boolean refresh, drawing;
         long refreshed;
 
-        Session(String code, String world, String owner, int minX, int minZ, int size) {
+        Session(String code, String world, String owner, int minX, int minZ, int size, boolean edit) {
             this.code = code;
+            this.edit = edit;
             this.world = world;
             this.owner = owner;
             this.minX = minX;
@@ -75,6 +78,19 @@ final class WebMap implements Listener {
     }
 
     private record Proposal(String world, String by, List<String> chunks) {}
+
+    /** A road change made on the web: edit or add (the ends of its centre line, and for an add the class) or remove. */
+    record RoadEdit(String by, String op, String id, int x1, int z1, int x2, int z2, String kind) {
+        /** The road command of tokaTerrain that does it. */
+        String command() {
+            String ends = id + " " + x1 + " " + z1 + " " + x2 + " " + z2;
+            return switch (op) {
+                case "remove" -> "tokaterrain road remove " + id;
+                case "add" -> "tokaterrain road add " + ends + " " + kind;
+                default -> "tokaterrain road edit " + ends;
+            };
+        }
+    }
 
     private final Main plugin;
     private final Regen regen;
@@ -112,6 +128,8 @@ final class WebMap implements Listener {
     private volatile Points points;
     /** Points clicked on the web, waiting for the server thread. */
     private final ConcurrentLinkedQueue<Points.Point> clicked = new ConcurrentLinkedQueue<>();
+    /** Road edits made on the web, waiting for the server thread. */
+    private final ConcurrentLinkedQueue<RoadEdit> roadEdits = new ConcurrentLinkedQueue<>();
     /** Wrong codes in the running minute, against guessing. */
     private int wrong;
     private long wrongMinute;
@@ -126,7 +144,7 @@ final class WebMap implements Listener {
 
     private String t(String key, Object... args) { return messages.text(key, args); }
 
-    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
+    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "heights", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "road", "roadAdd", "roadGeneral", "roadArterial", "roadSnap", "roadWhole", "roadApply", "roadUndo", "roadCancel", "roadDelete", "roadSent", "roadApplied", "roadFailed", "roadConfirm", "roadLength", "roadStart", "roadEnd", "roadPick", "roadSide", "roadAlong", "roadBox", "roadMerge", "roadOk", "roadBoxHint", "roadNothing", "roadTooMany", "roadPlanBox", "roadPlanMerge", "roadWorking", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
 
     /** The page in the current language; its texts are the web.* keys and are put in at every request, so a reload shows. */
     static byte[] localised(String page, Messages messages) {
@@ -198,6 +216,30 @@ final class WebMap implements Listener {
 
     /** Online players by world, as ready JSON for the web threads; spectators are left out. */
     private volatile Map<String, String> playerRows = Map.of();
+
+    /** The height cache of tokaTerrain (soft dependency, by reflection): a region's file as it was last written, or null. */
+    private byte[] heights(String world, int regionX, int regionZ) {
+        if (!plugin.getConfig().getBoolean("web.heights.enabled", true)) return null;
+        try {
+            var terrain = plugin.getServer().getPluginManager().getPlugin("tokaTerrain");
+            if (terrain == null || !terrain.isEnabled()) return null;
+            return (byte[]) terrain.getClass().getMethod("heightRegion", String.class, int.class, int.class).invoke(terrain, world, regionX, regionZ);
+        } catch (ReflectiveOperationException | RuntimeException missing) {
+            return null;
+        }
+    }
+
+    private boolean heightsAvailable() {
+        if (!plugin.getConfig().getBoolean("web.heights.enabled", true)) return false;
+        var terrain = plugin.getServer().getPluginManager().getPlugin("tokaTerrain");
+        if (terrain == null || !terrain.isEnabled()) return false;
+        try {
+            terrain.getClass().getMethod("heightRegion", String.class, int.class, int.class);
+            return true;
+        } catch (NoSuchMethodException none) {
+            return false;
+        }
+    }
 
     private boolean showPlayers() { return plugin.getConfig().getBoolean("web.players.enabled", true); }
 
@@ -293,12 +335,18 @@ final class WebMap implements Listener {
 
     /** The tile of a chunk is out of date; it is drawn again the next time it is needed. */
     void forget(String world, int x, int z) {
-        if (cache != null && plugin.getConfig().getBoolean("web.cache.dirty.enabled", true)) stale.add(world, x, z);
+        if (cache != null && plugin.getConfig().getBoolean("web.cache.dirty.enabled", true)) stale.add(folder(world), x, z);
+    }
+
+    /** Other plugins may pass the level's name; the cache and the queue use its folder name. */
+    private String folder(String world) {
+        Level level = plugin.getServer().getLevelByName(world);
+        return level == null ? world : level.getFolderName();
     }
 
     /** The chunks in the rectangle changed (chunk coordinates, corners in any order); they are drawn again soon. */
     void forgetArea(String world, int x1, int z1, int x2, int z2) {
-        if (cache != null && plugin.getConfig().getBoolean("web.cache.dirty.enabled", true)) stale.addArea(world, x1, z1, x2, z2);
+        if (cache != null && plugin.getConfig().getBoolean("web.cache.dirty.enabled", true)) stale.addArea(folder(world), x1, z1, x2, z2);
     }
 
     /**
@@ -354,6 +402,17 @@ final class WebMap implements Listener {
      */
     void redraw(CommandSender sender, String[] args) throws Exception {
         if (cache == null) throw new IllegalStateException(t("err.web.disabled"));
+        if (args.length > 1 && args[1].equalsIgnoreCase("area")) {
+            // /world redraw area <world> <x1> <z1> <x2> <z2>, block coordinates: queued like any changed chunk.
+            Level target = args.length == 7 ? plugin.getServer().getLevelByName(args[2]) : null;
+            if (target == null) throw new IllegalArgumentException(t("err.usage.redrawArea"));
+            int x1 = Integer.parseInt(args[3]) >> 4, z1 = Integer.parseInt(args[4]) >> 4, x2 = Integer.parseInt(args[5]) >> 4, z2 = Integer.parseInt(args[6]) >> 4;
+            long count = ((long) Math.abs(x2 - x1) + 1) * (Math.abs(z2 - z1) + 1);
+            int taken = stale.addArea(target.getFolderName(), x1, z1, x2, z2);
+            sender.sendMessage(t("msg.web.redrawRect", target.getFolderName(), taken, count));
+            plugin.getLogger().info(t("log.web.redrawRect", target.getFolderName(), sender.getName(), taken));
+            return;
+        }
         Level level = args.length > 1 ? plugin.getServer().getLevelByName(args[1]) : sender instanceof Player player ? player.getLevel() : null;
         if (level == null) throw new IllegalArgumentException(t("err.usage.redraw"));
         int radius = args.length > 2 ? Integer.parseInt(args[2]) : 0;
@@ -559,6 +618,19 @@ final class WebMap implements Listener {
                 plugin.getLogger().warning(t("log.web.pointFailed", String.valueOf(failure.getMessage())));
             }
         }
+        for (RoadEdit edit; (edit = roadEdits.poll()) != null; ) {
+            // The road command runs as the player who opened the page, so the game's own permissions apply to it too.
+            // A page opened from the console runs it from the console.
+            var console = plugin.getServer().getConsoleSender();
+            cn.nukkit.command.CommandSender maker = edit.by().equals(console.getName()) ? console : plugin.getServer().getPlayerExact(edit.by());
+            if (maker == null || !maker.hasPermission("tokaWorlds.edit")) {
+                plugin.getLogger().warning(t("log.web.roadFailed", edit.by(), edit.id()));
+                continue;
+            }
+            plugin.getServer().dispatchCommand(maker, edit.command());
+            // The map shows the new road list at once, not on the next regular gathering.
+            plugin.getServer().getScheduler().scheduleDelayedTask(plugin, this::gatherLayers, 5);
+        }
         Proposal next = inbox.poll();
         if (next == null) return;
         try {
@@ -581,7 +653,8 @@ final class WebMap implements Listener {
         var letters = new StringBuilder();
         for (int i = 0; i < CODE_LENGTH; i++) letters.append(CODE_LETTERS.charAt(random.nextInt(CODE_LETTERS.length())));
         String token = letters.toString();
-        Session session = new Session(token, level.getFolderName(), sender.getName(), cx - radius, cz - radius, radius * 2 + 1);
+        Session session = new Session(token, level.getFolderName(), sender.getName(), cx - radius, cz - radius, radius * 2 + 1,
+                sender.hasPermission("tokaWorlds.edit"));
         session.marks.addAll(regen.marked(session.world));
         sessions.put(token, session);
         draw(level, session, false);
@@ -749,10 +822,12 @@ final class WebMap implements Listener {
                 });
                 info.add("worlds", list);
                 info.addProperty("players", showPlayers());
+                info.addProperty("heights", heightsAvailable());
                 if (session != null) {
                     info.addProperty("world", session.world);
                     info.add("center", pair(session.minX + session.size / 2, session.minZ + session.size / 2));
                     info.addProperty("drawing", session.drawing);
+                    info.addProperty("edit", session.edit);
                     info.add("claims", array(session.claims));
                     info.add("marks", array(session.marks));
                 }
@@ -783,6 +858,23 @@ final class WebMap implements Listener {
                     return;
                 }
                 send(exchange, 200, "application/json", layers.json(world).getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (method.equals("GET") && path.equals("/api/heights")) {
+                var query = query(exchange.getRequestURI().getQuery());
+                String world = query.get("world");
+                int[] at = chunk(query.get("x") + "," + query.get("z"));
+                if (world == null || at == null || !worlds.containsKey(world) || !open && !world.equals(session.world)) {
+                    send(exchange, 400, "text/plain", new byte[0]);
+                    return;
+                }
+                byte[] file = heights(world, at[0], at[1]);
+                if (file == null) {
+                    send(exchange, 204, "text/plain", new byte[0]);
+                    return;
+                }
+                headers.set("Content-Encoding", "gzip");
+                send(exchange, 200, "application/octet-stream", file);
                 return;
             }
             if (method.equals("GET") && path.equals("/api/players")) {
@@ -839,6 +931,19 @@ final class WebMap implements Listener {
                 send(exchange, 200, "text/plain", new byte[0]);
                 return;
             }
+            if (method.equals("POST") && path.equals("/api/road")) {
+                RoadEdit wanted = session.edit ? road(session.owner, new String(exchange.getRequestBody().readNBytes(96), StandardCharsets.US_ASCII)) : null;
+                synchronized (session) {
+                    if (wanted == null || session.edited >= 1000) {
+                        send(exchange, session.edit ? 400 : 403, "text/plain", new byte[0]);
+                        return;
+                    }
+                    session.edited++;
+                }
+                roadEdits.add(wanted);
+                send(exchange, 200, "text/plain", new byte[0]);
+                return;
+            }
             if (method.equals("POST") && path.equals("/api/propose")) {
                 byte[] body = exchange.getRequestBody().readNBytes(MAX_BODY + 1);
                 List<String> chunks = body.length > MAX_BODY ? null : parse(session.world, new String(body, StandardCharsets.US_ASCII));
@@ -883,6 +988,22 @@ final class WebMap implements Listener {
             if (at > 0) found.put(part.substring(0, at), part.substring(at + 1));
         }
         return found;
+    }
+
+    /**
+     * "edit,id,x1,z1,x2,z2", "add,id,x1,z1,x2,z2,g|a" (g a general road, a an arterial) or "remove,id":
+     * the ends are those of the centre line, which must run along x or along z. Null when it is anything else.
+     */
+    static RoadEdit road(String by, String text) {
+        String id = "[A-Za-z0-9-]{1,24}", n = "-?[0-9]{1,6}";
+        if (text.matches("remove," + id)) return new RoadEdit(by, "remove", text.substring(7), 0, 0, 0, 0, "");
+        boolean add = text.matches("add," + id + "(," + n + "){4},[ga]");
+        if (!add && !text.matches("edit," + id + "(," + n + "){4}")) return null;
+        String[] part = text.split(",");
+        int x1 = Integer.parseInt(part[2]), z1 = Integer.parseInt(part[3]), x2 = Integer.parseInt(part[4]), z2 = Integer.parseInt(part[5]);
+        if ((x1 == x2) == (z1 == z2)) return null;
+        // The class words of tokaTerrain's road command: the arterial and the general road.
+        return new RoadEdit(by, part[0], part[1], x1, z1, x2, z2, add ? (part[6].equals("a") ? "\u5e79\u9053" : "\u4e00\u822c") : "");
     }
 
     /** "x,z" of a block within reason, or null. */

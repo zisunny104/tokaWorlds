@@ -135,6 +135,7 @@ public final class Main extends PluginBase implements Listener {
         out.put("restore", new CommandParameter[]{word("restore"), CommandParameter.newType("backup_id", true, CommandParamType.STRING)});
         out.put("web", new CommandParameter[]{word("web"), anyWorld, radius});
         out.put("redraw", new CommandParameter[]{word("redraw"), anyWorld, CommandParameter.newType("radius_chunks", true, CommandParamType.INT)});
+        out.put("redraw-area", new CommandParameter[]{word("redraw"), word("area"), world, CommandParameter.newType("x1", CommandParamType.INT), CommandParameter.newType("z1", CommandParamType.INT), CommandParameter.newType("x2", CommandParamType.INT), CommandParameter.newType("z2", CommandParamType.INT)});
         CommandParameter number = CommandParameter.newType("number", CommandParamType.INT);
         out.put("point-list", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", true, new cn.nukkit.command.data.CommandEnum("WorldPointList", "list"))});
         out.put("point-add", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", new cn.nukkit.command.data.CommandEnum("WorldPointAdd", "add")), CommandParameter.newType("note", true, CommandParamType.RAWTEXT)});

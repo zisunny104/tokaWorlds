@@ -1,6 +1,6 @@
 name: tokaWorlds
 main: dev.toka.worlds.Main
-version: "1.10.1"
+version: "1.11.15"
 api: ["1.0.4"]
 load: POSTWORLD
 softdepend: [tokaPortal, tokaLand, tokaRegions]
@@ -14,4 +14,6 @@ permissions:
   tokaWorlds.use:
     default: true
   tokaWorlds.admin:
+    default: op
+  tokaWorlds.edit:
     default: op
