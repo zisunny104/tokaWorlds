@@ -627,11 +627,12 @@ final class WebMap implements Listener {
             // The road command runs as the player who opened the page, so the game's own permissions apply to it too.
             // A page opened from the console runs it from the console.
             var console = plugin.getServer().getConsoleSender();
-            cn.nukkit.command.CommandSender maker = edit.by().equals(console.getName()) ? console : plugin.getServer().getPlayerExact(edit.by());
+            cn.nukkit.command.CommandSender maker = fromConsole(edit.by(), console.getName()) ? console : plugin.getServer().getPlayerExact(edit.by());
             if (maker == null || !maker.hasPermission("tokaWorlds.edit")) {
                 plugin.getLogger().warning(t("log.web.roadFailed", edit.by(), edit.id()));
                 continue;
             }
+            if (edit.by().startsWith(STANDING)) plugin.getLogger().info(t("log.web.admin", edit.by().substring(STANDING.length()), "-", edit.command()));
             plugin.getServer().dispatchCommand(maker, edit.command());
             // The map shows the new road list at once, not on the next regular gathering.
             plugin.getServer().getScheduler().scheduleDelayedTask(plugin, this::gatherLayers, 5);
@@ -644,6 +645,10 @@ final class WebMap implements Listener {
             plugin.getLogger().warning(t("log.web.proposalFailed", failure.getMessage()));
         }
     }
+
+    /** A standing code is a whole-map admin credential, not a player: its edits run from the console, and are logged by its last four characters. */
+    static final String STANDING = "web:";
+    static boolean fromConsole(String by, String consoleName) { return by.equals(consoleName) || by.startsWith(STANDING); }
 
     /** /world web [世界] [半徑]：以所在位置（主控台為出生點）為中心畫地圖並給出連結 */
     /** /world web token create|show|revoke: standing codes for the whole map, for the console and tokaWorlds.edit only. */
@@ -1091,7 +1096,7 @@ final class WebMap implements Listener {
         String asked = exchange.getRequestHeaders().getFirst("X-World");
         var names = worlds.keySet();
         String world = asked != null && names.contains(asked) ? asked : names.stream().sorted().findFirst().orElse("");
-        return new Session("", world, "web:" + entry.tail(), 0, 0, 0, true, Long.MAX_VALUE / 2, true);
+        return new Session("", world, STANDING + entry.tail(), 0, 0, 0, true, Long.MAX_VALUE / 2, true);
     }
 
     private AdminTokens tokens;
