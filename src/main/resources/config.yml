@@ -108,6 +108,8 @@ web:
   # 給管理員看的網址開頭，例如 https://map.example.com:8805
   # 留空則用伺服器 IP 加上面的連接埠；在 NAT 或反向代理後面時請自行填寫。
   public-url: ""
+  # 遊戲內 /world web 產生的編輯代碼有效幾分鐘（1～1440，預設 30）。代碼只存在記憶體，重新啟動就全部失效；同時最多 8 組。
+  session-minutes: 30
   # PKCS12 憑證檔路徑與密碼；留空則是未加密的 HTTP。
   keystore: ""
   keystore-password: ""

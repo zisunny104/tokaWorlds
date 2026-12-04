@@ -50,7 +50,7 @@ import javax.net.ssl.SSLContext;
  */
 final class WebMap implements Listener {
     private static final int MAX_SESSIONS = 8, MAX_RADIUS = 32, MAX_PROPOSAL = 2000, MAX_BODY = 40_000;
-    private static final long LIFETIME = 30 * 60_000L;
+    private static final int DEFAULT_MINUTES = 30, MAX_MINUTES = 1440;
 
     private static final class Session {
         final String world, owner;
@@ -58,7 +58,7 @@ final class WebMap implements Listener {
         final String code;
         /** Whether the player who opened the page may edit roads from it. */
         final boolean edit;
-        final long expires = System.currentTimeMillis() + LIFETIME;
+        final long expires;
         final Set<String> claims = ConcurrentHashMap.newKeySet();
         final Set<String> marks = ConcurrentHashMap.newKeySet();
         volatile int done;
@@ -66,8 +66,9 @@ final class WebMap implements Listener {
         volatile boolean refresh, drawing;
         long refreshed;
 
-        Session(String code, String world, String owner, int minX, int minZ, int size, boolean edit) {
+        Session(String code, String world, String owner, int minX, int minZ, int size, boolean edit, long lifetime) {
             this.code = code;
+            this.expires = System.currentTimeMillis() + lifetime;
             this.edit = edit;
             this.world = world;
             this.owner = owner;
@@ -653,14 +654,16 @@ final class WebMap implements Listener {
         var letters = new StringBuilder();
         for (int i = 0; i < CODE_LENGTH; i++) letters.append(CODE_LETTERS.charAt(random.nextInt(CODE_LETTERS.length())));
         String token = letters.toString();
+        // Codes live in memory only: a restart ends every session, and at most MAX_SESSIONS are open at once.
+        long minutes = Math.max(1, Math.min(MAX_MINUTES, plugin.getConfig().getInt("web.session-minutes", DEFAULT_MINUTES)));
         Session session = new Session(token, level.getFolderName(), sender.getName(), cx - radius, cz - radius, radius * 2 + 1,
-                sender.hasPermission("tokaWorlds.edit"));
+                sender.hasPermission("tokaWorlds.edit"), minutes * 60_000L);
         session.marks.addAll(regen.marked(session.world));
         sessions.put(token, session);
         draw(level, session, false);
         String base = plugin.getConfig().getString("web.public-url", "");
         if (base.isBlank()) base = (https ? "https" : "http") + "://" + host() + ":" + server.getAddress().getPort();
-        sender.sendMessage(t("msg.web.link", base.replaceAll("/+$", "") + "/#" + token, LIFETIME / 60_000, token));
+        sender.sendMessage(t("msg.web.link", base.replaceAll("/+$", "") + "/#" + token, minutes, token));
     }
 
     /** web.bind or server-ip when one is set, otherwise an address of this machine; nothing outside is asked. */
