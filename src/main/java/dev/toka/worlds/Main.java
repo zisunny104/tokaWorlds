@@ -134,6 +134,7 @@ public final class Main extends PluginBase implements Listener {
         out.put("regen-world", new CommandParameter[]{word("regen"), world});
         out.put("restore", new CommandParameter[]{word("restore"), CommandParameter.newType("backup_id", true, CommandParamType.STRING)});
         out.put("web", new CommandParameter[]{word("web"), anyWorld, radius});
+        out.put("web-check", new CommandParameter[]{word("web"), word("check")});
         out.put("web-token", new CommandParameter[]{word("web"), word("token"), CommandParameter.newEnum("action", new String[]{"create", "show", "revoke"}), CommandParameter.newType("last_four", true, CommandParamType.STRING)});
         out.put("redraw", new CommandParameter[]{word("redraw"), anyWorld, CommandParameter.newType("radius_chunks", true, CommandParamType.INT)});
         out.put("redraw-area", new CommandParameter[]{word("redraw"), word("area"), world, CommandParameter.newType("x1", CommandParamType.INT), CommandParameter.newType("z1", CommandParamType.INT), CommandParameter.newType("x2", CommandParamType.INT), CommandParameter.newType("z2", CommandParamType.INT)});

@@ -772,10 +772,10 @@ function blockAt(e) {
 
 async function mark(e) {
   try {
-    await api('/api/point', {method: 'POST', body: blockAt(e).join(',')});
-    $('message').textContent = text('pointSent');
+    await sent('/api/point', blockAt(e).join(','));
+    say(text('pointSent'));
     setTimeout(() => { anchorsAt = 0; later(); }, 1500);
-  } catch (error) { $('message').textContent = error.message; }
+  } catch (error) { say(error.message, true); }
 }
 
 /* road editing: a draft of one road (picked or new), the part of it that moves, and the placing of a new road */
@@ -963,6 +963,11 @@ function cancelRoad() {
   placing = null;
   roadPanel();
   later();
+}
+/** A request whose answer says whether the server really kept it; throws the reason when not. */
+async function sent(path, body) {
+  const answer = await (await api(path, {method: 'POST', body})).json();
+  if (!answer.ok) throw new Error(text('roadNotSaved', answer.reason));
 }
 /** The time of day, for "saved at". */
 const clock = () => new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false});
@@ -1663,12 +1668,12 @@ $('out').onclick = () => step(-1);
 $('send').onclick = async () => {
   $('send').disabled = true;
   try {
-    await api('/api/propose', {method: 'POST', body: [...picked].join(';')});
-    const sent = picked.size;
+    await sent('/api/propose', [...picked].join(';'));
+    const count = picked.size;
     picked.clear();
     draw();
-    $('message').textContent = text('sent', sent);
-  } catch (error) { $('message').textContent = error.message; $('send').disabled = false; }
+    say(text('sent', count));
+  } catch (error) { say(error.message, true); $('send').disabled = false; }
 };
 $('helpBtn').onclick = () => $('help').hidden = !$('help').hidden;
 $('helpClose').onclick = () => $('help').hidden = true;

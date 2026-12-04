@@ -81,7 +81,6 @@ final class WebMap implements Listener {
         }
     }
 
-    private record Proposal(String world, String by, List<String> chunks) {}
 
     /** A road change made on the web: edit or add (the ends of its centre line, and for an add the class) or remove. */
     record RoadEdit(String by, String op, String id, int x1, int z1, int x2, int z2, String kind) {
@@ -100,7 +99,9 @@ final class WebMap implements Listener {
     private final Regen regen;
     private final Messages messages;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
-    private final ConcurrentLinkedQueue<Proposal> inbox = new ConcurrentLinkedQueue<>();
+    private record MainTask(java.util.function.Supplier<String> job, java.util.concurrent.CompletableFuture<String> done) {}
+    /** Work for the server thread whose outcome the page waits for: null is done, anything else is the reason it was not. */
+    private final ConcurrentLinkedQueue<MainTask> mainTasks = new ConcurrentLinkedQueue<>();
     private final Map<Long, byte[]> colors = new java.util.HashMap<>();
     private final SecureRandom random = new SecureRandom();
     private HttpServer server;
@@ -131,8 +132,6 @@ final class WebMap implements Listener {
     private final MapLayers layers = new MapLayers();
     private final TileLod lods = new TileLod();
     private volatile Points points;
-    /** Points clicked on the web, waiting for the server thread. */
-    private final ConcurrentLinkedQueue<Points.Point> clicked = new ConcurrentLinkedQueue<>();
     /** Road edits made on the web, waiting for the server thread. */
     private record PendingRoad(RoadEdit edit, java.util.concurrent.CompletableFuture<RoadSave.Result> result) {}
     private final ConcurrentLinkedQueue<PendingRoad> roadEdits = new ConcurrentLinkedQueue<>();
@@ -615,14 +614,14 @@ final class WebMap implements Listener {
             Level level = plugin.getServer().getLevelByName(session.world);
             if (level != null) draw(level, session, true);
         }
-        for (Points.Point wanted; (wanted = clicked.poll()) != null; ) {
+        for (MainTask task; (task = mainTasks.poll()) != null; ) {
+            String outcome;
             try {
-                var added = points.add(wanted.world(), wanted.x(), null, wanted.z(), false, wanted.by(), "");
-                var maker = plugin.getServer().getPlayerExact(wanted.by());
-                if (added != null && maker != null) maker.sendMessage(t("msg.point.web", added.id(), added.x(), added.z()));
-            } catch (Exception failure) {
-                plugin.getLogger().warning(t("log.web.pointFailed", String.valueOf(failure.getMessage())));
+                outcome = task.job().get();
+            } catch (RuntimeException failure) {
+                outcome = String.valueOf(failure.getMessage());
             }
+            task.done().complete(outcome);
         }
         for (PendingRoad pending; (pending = roadEdits.poll()) != null; ) {
             // Planning is saved whoever is online: the code was checked when the request came, and no block changes here.
@@ -633,13 +632,25 @@ final class WebMap implements Listener {
             // The map shows the new road list at once, not on the next regular gathering.
             if (result.ok()) plugin.getServer().getScheduler().scheduleDelayedTask(plugin, this::gatherLayers, 5);
         }
-        Proposal next = inbox.poll();
-        if (next == null) return;
+    }
+
+    /** Has the server thread do a job and waits for its outcome (null when it went through); a job that is not reached in time is reported as such. */
+    private String onMain(java.util.function.Supplier<String> job) {
+        var task = new MainTask(job, new java.util.concurrent.CompletableFuture<>());
+        mainTasks.add(task);
         try {
-            regen.propose(next.world(), next.by(), next.chunks());
-        } catch (Exception failure) {
-            plugin.getLogger().warning(t("log.web.proposalFailed", failure.getMessage()));
+            return task.done().get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException | InterruptedException | java.util.concurrent.ExecutionException late) {
+            return t("err.web.noAnswer");
         }
+    }
+
+    /** The answer a page reads: whether it was saved, and when not why. */
+    private static void answer(HttpExchange exchange, String reason) throws IOException {
+        JsonObject answer = new JsonObject();
+        answer.addProperty("ok", reason == null);
+        answer.addProperty("reason", reason == null ? "" : reason);
+        send(exchange, 200, "application/json", answer.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     /** The plan file of tokaTerrain, or null when that plugin is not there. */
@@ -673,6 +684,32 @@ final class WebMap implements Listener {
     static final String STANDING = "web:", ARTERIAL = "\u5e79\u9053";
 
     /** /world web [世界] [半徑]：以所在位置（主控台為出生點）為中心畫地圖並給出連結 */
+    /** /world web check: what the web map stands on, one line each, so a fault is found without reading the log. */
+    private void check(CommandSender sender) {
+        java.util.function.BiConsumer<String, String> line = (label, value) -> sender.sendMessage(t("msg.web.checkLine", t(label), value));
+        line.accept("msg.web.check.server", server == null ? t("msg.web.check.stopped") : String.valueOf(server.getAddress().getPort()) + (https ? " https" : " http") + (plugin.getConfig().getBoolean("web.public", false) ? " " + t("msg.web.check.public") : ""));
+        line.accept("msg.web.check.sessions", sessions.size() + "/" + MAX_SESSIONS);
+        try {
+            line.accept("msg.web.check.codes", String.valueOf(tokens().list().size()));
+        } catch (RuntimeException broken) {
+            line.accept("msg.web.check.codes", broken.getMessage());
+        }
+        Path plan = roadPlan();
+        if (plan == null) line.accept("msg.web.check.plan", t("msg.web.check.noTerrain"));
+        else {
+            String state;
+            try {
+                long rows = Files.readAllLines(plan, StandardCharsets.UTF_8).stream().filter(l -> !l.isBlank() && !l.startsWith("#")).count();
+                state = plan.getFileName() + ": " + rows + (Files.isWritable(plan) ? "" : " " + t("msg.web.check.readonly"));
+            } catch (IOException | RuntimeException unreadable) {
+                state = plan.getFileName() + ": " + unreadable.getMessage();
+            }
+            line.accept("msg.web.check.plan", state);
+        }
+        line.accept("msg.web.check.queue", mainTasks.size() + " / " + roadEdits.size());
+        line.accept("msg.web.check.cache", lods.size() + " lod, " + sessions.values().stream().filter(x -> x.drawing).count() + " " + t("msg.web.check.drawing"));
+    }
+
     /** /world web token create|show|revoke: standing codes for the whole map, for the console and tokaWorlds.edit only. */
     private void token(CommandSender sender, String[] args) throws IOException {
         if (sender instanceof Player && !sender.hasPermission("tokaWorlds.edit")) throw new IllegalStateException(t("err.web.tokenPermission"));
@@ -701,6 +738,11 @@ final class WebMap implements Listener {
     }
 
     void open(CommandSender sender, String[] args) {
+        if (args.length > 1 && args[1].equalsIgnoreCase("check")) {
+            if (sender instanceof Player && !sender.hasPermission("tokaWorlds.edit")) throw new IllegalStateException(t("err.web.tokenPermission"));
+            check(sender);
+            return;
+        }
         if (args.length > 1 && args[1].equalsIgnoreCase("token")) {
             try {
                 token(sender, args);
@@ -1052,6 +1094,7 @@ final class WebMap implements Listener {
                     session.drawing = true;
                     session.refresh = true;
                 }
+                plugin.getLogger().info(t("log.web.refresh", session.owner, session.world, ip));
                 send(exchange, 200, "text/plain", new byte[0]);
                 return;
             }
@@ -1078,8 +1121,20 @@ final class WebMap implements Listener {
                     }
                     session.marked++;
                 }
-                clicked.add(new Points.Point(0, session.world, at[0], null, at[1], false, session.owner, ""));
-                send(exchange, 200, "text/plain", new byte[0]);
+                String world = session.world, by = session.owner;
+                answer(exchange, onMain(() -> {
+                    try {
+                        var added = points.add(world, at[0], null, at[1], false, by, "");
+                        if (added == null) return t("err.web.notSaved");
+                        var maker = plugin.getServer().getPlayerExact(by);
+                        if (maker != null) maker.sendMessage(t("msg.point.web", added.id(), added.x(), added.z()));
+                        plugin.getLogger().info(t("log.web.point", by, world, at[0] + "," + at[1], added.id()));
+                        return null;
+                    } catch (Exception failure) {
+                        plugin.getLogger().warning(t("log.web.pointFailed", String.valueOf(failure.getMessage())));
+                        return String.valueOf(failure.getMessage());
+                    }
+                }));
                 return;
             }
             if (method.equals("POST") && path.equals("/api/road")) {
@@ -1116,8 +1171,17 @@ final class WebMap implements Listener {
                     }
                     session.proposals++;
                 }
-                inbox.add(new Proposal(session.world, session.owner, chunks));
-                send(exchange, 200, "text/plain", new byte[0]);
+                String world = session.world, by = session.owner;
+                answer(exchange, onMain(() -> {
+                    try {
+                        regen.propose(world, by, chunks);
+                        plugin.getLogger().info(t("log.web.proposal", by, world, chunks.size()));
+                        return null;
+                    } catch (Exception failure) {
+                        plugin.getLogger().warning(t("log.web.proposalFailed", failure.getMessage()));
+                        return String.valueOf(failure.getMessage());
+                    }
+                }));
                 return;
             }
             send(exchange, 404, "text/plain", new byte[0]);

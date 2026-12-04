@@ -53,6 +53,19 @@ msg:
     removed: "§aPoint §e#${0}§a removed."
     arrived: "§aAt point §e#${0}§a. Stand in the right place and use §e/world point set ${0}§a."
   web:
+    checkLine: "§7${0}: §f${1}"
+    check:
+      server: "Web server"
+      sessions: "30-minute codes (open)"
+      codes: "Standing codes"
+      plan: "Road plan file"
+      queue: "Waiting (general / road)"
+      cache: "Tile cache"
+      stopped: "off"
+      public: "public read-only"
+      noTerrain: "tokaTerrain is not loaded; road edits are not saved"
+      readonly: "read-only, cannot be written!"
+      drawing: "areas being drawn"
     link: "§aWeb map picking (valid ${1} minutes, keep it private) code §e${2}§a: §b${0}"
     tokenNew: "§aStanding web map code (whole map, never expires; shown only now, keep it private): §b${0}"
     tokenNone: "§7There are no standing codes."
@@ -146,6 +159,8 @@ err:
     world: "World ${0} is not loaded."
     terrain: "No terrain has been made there."
   web:
+    notSaved: "Not saved"
+    noAnswer: "The server did not answer in time; whether it was saved is unknown"
     disabled: "The web map is off (config web.enabled; restart after changing it)"
     full: "Too many web maps are open; try again later"
     tokenPermission: "Standing codes need the tokaWorlds.edit permission or the console."
@@ -337,6 +352,9 @@ ui:
 
 log:
   web:
+    point: "Web point ${0}: ${1} ${2} -> #${3}"
+    proposal: "Web area proposal ${0}: ${1}, ${2} chunks"
+    refresh: "Web redraw requested by ${0}: ${1} (${2})"
     plain: "No certificate set for the web map (web.keystore); serving unencrypted HTTP"
     cacheFailed: "Reading or writing the map cache failed: ${0}"
     fontReady: "Web font downloaded and verified"

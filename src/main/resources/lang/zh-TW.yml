@@ -67,6 +67,19 @@ msg:
     removed: "§a定位點 §e#${0}§a 已刪除。"
     arrived: "§a已到定位點 §e#${0}§a。站到正確位置後輸入 §e/world point set ${0}§a。"
   web:
+    checkLine: "§7${0}：§f${1}"
+    check:
+      server: "網頁伺服器"
+      sessions: "30 分鐘碼（使用中）"
+      codes: "常駐代碼"
+      plan: "道路規劃檔"
+      queue: "等待佇列（一般／道路）"
+      cache: "圖磚快取"
+      stopped: "未啟動"
+      public: "公開唯讀"
+      noTerrain: "tokaTerrain 未載入，道路編輯不會存"
+      readonly: "唯讀，無法寫入！"
+      drawing: "個選區正在繪製"
     link: "§a網頁地圖選區（${1} 分鐘內有效，請勿外流）代碼 §e${2}§a：§b${0}"
     tokenNew: "§a網頁地圖常駐代碼（整張地圖、不會過期；只顯示這一次，請妥善保管）：§b${0}"
     tokenNone: "§7目前沒有常駐代碼。"
@@ -189,6 +202,8 @@ err:
     world: "世界 ${0} 尚未載入。"
     terrain: "該處地形尚未生成。"
   web:
+    notSaved: "沒有存下來"
+    noAnswer: "伺服器沒有及時回應，未確認是否存下"
     disabled: "網頁地圖未啟用（config web.enabled，改完需重新啟動）"
     full: "同時開啟的網頁地圖太多，請稍後再試"
     tokenPermission: "常駐代碼需要 tokaWorlds.edit 權限或在主控台操作。"
@@ -417,6 +432,9 @@ ui:
 # ---------------------------------------------------------------------------
 log:
   web:
+    point: "網頁定位點 ${0}：${1} ${2} → #${3}"
+    proposal: "網頁選區提案 ${0}：${1}，${2} 個區塊"
+    refresh: "網頁要求重繪 ${0}：${1}（${2}）"
     plain: "網頁地圖未設定憑證（web.keystore），以未加密的 HTTP 提供"
     cacheFailed: "地圖快取讀寫失敗：${0}"
     fontReady: "網頁字型已下載並通過驗證"
