@@ -1186,7 +1186,9 @@ final class WebMap implements Listener {
                 try {
                     result = pending.result().get(10, java.util.concurrent.TimeUnit.SECONDS);
                 } catch (java.util.concurrent.TimeoutException | InterruptedException | java.util.concurrent.ExecutionException late) {
-                    result = RoadSave.Result.failed("no answer from the server in time");
+                    // Not reached yet: take it back so it cannot be saved later behind a "failed" page.
+                    result = roadEdits.remove(pending) ? RoadSave.Result.failed("no answer from the server in time, nothing was saved")
+                            : RoadSave.Result.failed("sent, but the answer did not come in time: reload the page to see the plan");
                 }
                 JsonObject answer = new JsonObject();
                 answer.addProperty("ok", result.ok());

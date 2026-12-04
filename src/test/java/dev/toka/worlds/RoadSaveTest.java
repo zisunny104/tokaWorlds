@@ -46,6 +46,14 @@ public class RoadSaveTest {
         }
     }
 
+    /** Editing an arterial keeps its class: the three rows tokaTerrain writes are what the check expects. */
+    @Test public void arterialEditIsRecognised() throws IOException {
+        Path plan = Files.createTempFile("plan", ".csv");
+        var edit = WebMap.road("web:XTU2", "edit,9,0,10,40,10");
+        Files.write(plan, List.of("# plan", "9,0,5,40,9,pave", "9,0,10,40,10,median", "9,0,11,40,15,pave"));
+        assertNull(RoadSave.check(plan, edit));
+    }
+
     @Test public void addAndRemoveAreChecked() throws IOException {
         Path plan = plan();
         var add = WebMap.road("web:XTU2", "add,9,0,10,40,10,a");

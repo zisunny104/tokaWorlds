@@ -48,7 +48,10 @@ final class RoadSave {
             String text = line.replace("﻿", "").trim();
             if (!text.isEmpty() && !text.startsWith("#") && text.split(",")[0].equals(edit.id())) found.add(text);
         }
-        List<String> want = expected(edit);
+        // An edit keeps the class of the road: three rows (paved, median, paved) are an arterial.
+        WebMap.RoadEdit kept = edit.op().equals("edit") && edit.kind().isEmpty() && found.size() == 3
+                ? new WebMap.RoadEdit(edit.by(), edit.op(), edit.id(), edit.x1(), edit.z1(), edit.x2(), edit.z2(), WebMap.ARTERIAL) : edit;
+        List<String> want = expected(kept);
         return found.equals(want) ? null : want.isEmpty() ? "still in the plan" : "plan holds " + found.size() + " row(s) of " + edit.id() + ", not the asked " + want.size();
     }
 

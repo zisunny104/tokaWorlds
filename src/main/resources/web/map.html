@@ -1247,7 +1247,12 @@ async function runPlan() {
       else { show(o); steps.push({op: 'edit', id: o.id, a: o.from.a, b: o.from.b}); }
       later();
     }
-  } catch (error) { say(error.message, true); restoreRoads(); }
+  } catch (error) {
+    say(error.message, true); restoreRoads();
+    if (steps.length) { history.push({op: 'batch', steps}); if (history.length > 50) history.shift(); }
+    chosen = null; roadPanel();
+    return;
+  }
   if (steps.length) { history.push({op: 'batch', steps}); if (history.length > 50) history.shift(); }
   chosen = null;
   roadPanel();
