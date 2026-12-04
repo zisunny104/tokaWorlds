@@ -784,7 +784,7 @@ final class WebMap implements Listener {
             headers.set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; font-src 'self'");
             String path = exchange.getRequestURI().getPath(), method = exchange.getRequestMethod();
             if (method.equals("GET") && path.equals("/")) {
-                send(exchange, 200, "text/html; charset=utf-8", localised(page, messages));
+                sendPacked(exchange, "text/html; charset=utf-8", localised(page, messages));
                 return;
             }
             // The font holds nothing about the world, and a style sheet cannot send the key.
@@ -842,6 +842,12 @@ final class WebMap implements Listener {
                     send(exchange, 400, "text/plain", new byte[0]);
                     return;
                 }
+                String stamp = cache.stamp(world, at[0], at[1]);
+                if (stamp == null) {
+                    send(exchange, 204, "text/plain", new byte[0]);
+                    return;
+                }
+                if (notModified(exchange, stamp)) return;
                 byte[] file = cache.stored(world, at[0], at[1]);
                 if (file == null) {
                     send(exchange, 204, "text/plain", new byte[0]);
@@ -857,7 +863,9 @@ final class WebMap implements Listener {
                     send(exchange, 400, "text/plain", new byte[0]);
                     return;
                 }
-                send(exchange, 200, "application/json", layers.json(world).getBytes(StandardCharsets.UTF_8));
+                byte[] json = layers.json(world).getBytes(StandardCharsets.UTF_8);
+                if (notModified(exchange, Integer.toHexString(java.util.Arrays.hashCode(json)) + "-" + json.length)) return;
+                sendPacked(exchange, "application/json", json);
                 return;
             }
             if (method.equals("GET") && path.equals("/api/heights")) {
@@ -873,6 +881,7 @@ final class WebMap implements Listener {
                     send(exchange, 204, "text/plain", new byte[0]);
                     return;
                 }
+                if (notModified(exchange, Integer.toHexString(java.util.Arrays.hashCode(file)) + "-" + file.length)) return;
                 headers.set("Content-Encoding", "gzip");
                 send(exchange, 200, "application/octet-stream", file);
                 return;
@@ -1112,6 +1121,30 @@ final class WebMap implements Listener {
         JsonArray array = new JsonArray();
         values.forEach(array::add);
         return array;
+    }
+
+    /** Answers 304 when the browser already holds this version; otherwise marks the answer to be revalidated, not stored blindly. */
+    private static boolean notModified(HttpExchange exchange, String stamp) throws IOException {
+        String tag = "\"" + stamp + "\"";
+        var headers = exchange.getResponseHeaders();
+        headers.set("Cache-Control", "no-cache");
+        headers.set("ETag", tag);
+        if (!tag.equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) return false;
+        exchange.sendResponseHeaders(304, -1);
+        return true;
+    }
+
+    /** Text bodies are gzipped when the browser accepts it. */
+    private static void sendPacked(HttpExchange exchange, String type, byte[] body) throws IOException {
+        String accept = exchange.getRequestHeaders().getFirst("Accept-Encoding");
+        if (accept != null && accept.contains("gzip") && body.length > 512) {
+            var out = new java.io.ByteArrayOutputStream(body.length / 3);
+            try (var gzip = new java.util.zip.GZIPOutputStream(out)) { gzip.write(body); }
+            body = out.toByteArray();
+            exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+            exchange.getResponseHeaders().set("Vary", "Accept-Encoding");
+        }
+        send(exchange, 200, type, body);
     }
 
     private static void send(HttpExchange exchange, int status, String type, byte[] body) throws IOException {

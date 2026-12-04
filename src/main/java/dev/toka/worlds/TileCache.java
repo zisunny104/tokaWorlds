@@ -94,6 +94,13 @@ final class TileCache {
         return Files.exists(file) ? Files.readAllBytes(file) : null;
     }
 
+    /** Version of a stored region file (size and time), or null when there is none. Safe from any thread. */
+    String stamp(String world, int regionX, int regionZ) throws IOException {
+        Path file = root.resolve(world).resolve(regionX + "." + regionZ + ".bin");
+        if (!Files.exists(file)) return null;
+        return Long.toHexString(Files.getLastModifiedTime(file).toMillis()) + "-" + Long.toHexString(Files.size(file));
+    }
+
     /** Which chunks of a stored region are drawn, by their index. Safe from any thread. */
     java.util.Set<Integer> drawn(String world, int regionX, int regionZ) throws IOException {
         var found = new java.util.HashSet<Integer>();
