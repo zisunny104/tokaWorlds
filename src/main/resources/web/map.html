@@ -964,12 +964,23 @@ function cancelRoad() {
   roadPanel();
   later();
 }
+/** The time of day, for "saved at". */
+const clock = () => new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false});
+/** A message in the panel; red when it is a failure. */
+function say(message, bad) { $('message').textContent = message; $('message').style.color = bad ? '#ff5555' : ''; }
+/** Sends one plan change; the server answers only once the plan file was written and read back. Throws the reason when it was not. */
+async function saveRoad(body) {
+  const answer = await (await api('/api/road', {method: 'POST', body})).json();
+  if (!answer.ok) throw new Error(text('roadNotSaved', answer.reason));
+}
+/** What the page showed ahead of the server is taken back to what the server holds. */
+function restoreRoads() { outlines.forEach(o => o.at = 0); later(); }
 async function roadCall(body, id, check) {
   try {
-    await api('/api/road', {method: 'POST', body});
-    $('message').textContent = text('roadSent', id);
+    await saveRoad(body);
+    say(text('roadSaved', clock()));
     verify(check, 0);
-  } catch (error) { $('message').textContent = error.message; }
+  } catch (error) { say(error.message, true); restoreRoads(); }
 }
 /** The server does the change a moment later; the picture tells whether it took. */
 function verify(check, tries) {
@@ -977,8 +988,8 @@ function verify(check, tries) {
     outlines.forEach(o => o.at = 0);
     later();
     setTimeout(() => {
-      if (check()) { $('message').textContent = text('roadApplied'); return; }
-      if (tries < 3) verify(check, tries + 1); else $('message').textContent = text('roadFailed');
+      if (check()) { if (!$('message').style.color) $('message').textContent = text('roadSaved', clock()); return; }
+      if (tries < 3) verify(check, tries + 1); else say(text('roadFailed'), true);
     }, 1200);
   }, 1500);
 }
@@ -1160,13 +1171,13 @@ async function runPlan() {
   $('message').textContent = text('roadWorking', ops.length);
   try {
     for (const o of ops) {
-      await api('/api/road', {method: 'POST', body: bodyOf(o)});
+      await saveRoad(bodyOf(o));
       if (o.type === 'remove') { drop(o.id); steps.push({op: 'remove', id: o.id, a: o.from.a, b: o.from.b, kind: o.kind}); }
       else if (o.type === 'add') { put(o); steps.push({op: 'add', id: o.id}); }
       else { show(o); steps.push({op: 'edit', id: o.id, a: o.from.a, b: o.from.b}); }
       later();
     }
-  } catch (error) { $('message').textContent = error.message; }
+  } catch (error) { say(error.message, true); restoreRoads(); }
   if (steps.length) { history.push({op: 'batch', steps}); if (history.length > 50) history.shift(); }
   chosen = null;
   roadPanel();
@@ -1177,14 +1188,14 @@ async function undoBatch(last) {
   try {
     for (const step of last.steps.slice().reverse()) {
       const body = step.op === 'add' ? 'remove,' + step.id : step.op === 'remove' ? ['add', step.id, ...step.a, ...step.b, step.kind].join(',') : ['edit', step.id, ...step.a, ...step.b].join(',');
-      await api('/api/road', {method: 'POST', body});
+      await saveRoad(body);
       if (step.op === 'add') drop(step.id);
       else if (step.op === 'remove') put({id: step.id, a: step.a, b: step.b, kind: step.kind});
       else show({id: step.id, a: step.a, b: step.b});
       later();
     }
-    $('message').textContent = text('roadApplied');
-  } catch (error) { $('message').textContent = error.message; }
+    say(text('roadSaved', clock()));
+  } catch (error) { say(error.message, true); restoreRoads(); }
   verify(() => true, 3);
 }
 /* the box being dragged: for the road tools and for the range that anybody may take */

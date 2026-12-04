@@ -134,7 +134,8 @@ final class WebMap implements Listener {
     /** Points clicked on the web, waiting for the server thread. */
     private final ConcurrentLinkedQueue<Points.Point> clicked = new ConcurrentLinkedQueue<>();
     /** Road edits made on the web, waiting for the server thread. */
-    private final ConcurrentLinkedQueue<RoadEdit> roadEdits = new ConcurrentLinkedQueue<>();
+    private record PendingRoad(RoadEdit edit, java.util.concurrent.CompletableFuture<RoadSave.Result> result) {}
+    private final ConcurrentLinkedQueue<PendingRoad> roadEdits = new ConcurrentLinkedQueue<>();
     /** Wrong codes in the running minute, against guessing. */
     private int wrong;
     private long wrongMinute;
@@ -149,7 +150,7 @@ final class WebMap implements Listener {
 
     private String t(String key, Object... args) { return messages.text(key, args); }
 
-    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "heights", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "road", "roadAdd", "roadGeneral", "roadArterial", "roadSnap", "roadWhole", "roadApply", "roadUndo", "roadCancel", "roadDelete", "roadSent", "roadApplied", "roadFailed", "roadConfirm", "roadLength", "roadStart", "roadEnd", "roadPick", "roadSide", "roadAlong", "roadBox", "roadMerge", "roadOk", "roadBoxHint", "range", "rangeHint", "rangeClear", "forget", "stored", "help", "helpGlobal", "helpTools", "helpRange", "helpRoad", "rangeWorld", "rangeBlocks", "rangeChunks", "rangeSize", "copy", "copied", "roadNothing", "roadTooMany", "roadPlanBox", "roadPlanMerge", "roadWorking", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
+    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "heights", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "road", "roadAdd", "roadGeneral", "roadArterial", "roadSnap", "roadWhole", "roadApply", "roadUndo", "roadCancel", "roadDelete", "roadSent", "roadApplied", "roadSaved", "roadNotSaved", "roadFailed", "roadConfirm", "roadLength", "roadStart", "roadEnd", "roadPick", "roadSide", "roadAlong", "roadBox", "roadMerge", "roadOk", "roadBoxHint", "range", "rangeHint", "rangeClear", "forget", "stored", "help", "helpGlobal", "helpTools", "helpRange", "helpRoad", "rangeWorld", "rangeBlocks", "rangeChunks", "rangeSize", "copy", "copied", "roadNothing", "roadTooMany", "roadPlanBox", "roadPlanMerge", "roadWorking", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
 
     /** The page in the current language; its texts are the web.* keys and are put in at every request, so a reload shows. */
     static byte[] localised(String page, Messages messages) {
@@ -623,19 +624,14 @@ final class WebMap implements Listener {
                 plugin.getLogger().warning(t("log.web.pointFailed", String.valueOf(failure.getMessage())));
             }
         }
-        for (RoadEdit edit; (edit = roadEdits.poll()) != null; ) {
-            // The road command runs as the player who opened the page, so the game's own permissions apply to it too.
-            // A page opened from the console runs it from the console.
-            var console = plugin.getServer().getConsoleSender();
-            cn.nukkit.command.CommandSender maker = fromConsole(edit.by(), console.getName()) ? console : plugin.getServer().getPlayerExact(edit.by());
-            if (maker == null || !maker.hasPermission("tokaWorlds.edit")) {
-                plugin.getLogger().warning(t("log.web.roadFailed", edit.by(), edit.id()));
-                continue;
-            }
-            if (edit.by().startsWith(STANDING)) plugin.getLogger().info(t("log.web.admin", edit.by().substring(STANDING.length()), "-", edit.command()));
-            plugin.getServer().dispatchCommand(maker, edit.command());
+        for (PendingRoad pending; (pending = roadEdits.poll()) != null; ) {
+            // Planning is saved whoever is online: the code was checked when the request came, and no block changes here.
+            var edit = pending.edit();
+            var result = saveRoad(edit);
+            pending.result().complete(result);
+            plugin.getLogger().info(t("log.web.road", edit.by(), edit.command(), result.ok() ? "ok" : "FAILED: " + result.reason()));
             // The map shows the new road list at once, not on the next regular gathering.
-            plugin.getServer().getScheduler().scheduleDelayedTask(plugin, this::gatherLayers, 5);
+            if (result.ok()) plugin.getServer().getScheduler().scheduleDelayedTask(plugin, this::gatherLayers, 5);
         }
         Proposal next = inbox.poll();
         if (next == null) return;
@@ -646,9 +642,35 @@ final class WebMap implements Listener {
         }
     }
 
-    /** A standing code is a whole-map admin credential, not a player: its edits run from the console, and are logged by its last four characters. */
-    static final String STANDING = "web:";
-    static boolean fromConsole(String by, String consoleName) { return by.equals(consoleName) || by.startsWith(STANDING); }
+    /** The plan file of tokaTerrain, or null when that plugin is not there. */
+    private Path roadPlan() {
+        var terrain = plugin.getServer().getPluginManager().getPlugin("tokaTerrain");
+        if (terrain == null || !terrain.isEnabled()) return null;
+        return terrain.getDataFolder().toPath().resolve(terrain.getConfig().getString("roads.plan", "roads-full.csv"));
+    }
+
+    /** Runs the road command as the console, listening to what it says, and reads the plan back. */
+    private RoadSave.Result saveRoad(RoadEdit edit) {
+        Path plan = roadPlan();
+        if (plan == null) return RoadSave.Result.failed("tokaTerrain is not running");
+        var said = new StringBuilder();
+        var console = plugin.getServer().getConsoleSender();
+        var listener = (CommandSender) java.lang.reflect.Proxy.newProxyInstance(CommandSender.class.getClassLoader(), new Class<?>[]{CommandSender.class}, (proxy, method, args) -> {
+            if (method.getName().equals("sendMessage") && args != null && args.length == 1) {
+                String line = args[0] instanceof cn.nukkit.lang.TextContainer container ? container.getText() : String.valueOf(args[0]);
+                said.append(line.replaceAll("\u00a7.", "")).append(' ');
+                return null;
+            }
+            try { return method.invoke(console, args); } catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+        });
+        return RoadSave.apply(edit, plan, command -> {
+            plugin.getServer().dispatchCommand(listener, command);
+            return said.toString();
+        });
+    }
+
+    /** The owner name of a standing code's session: "web:" and the last four characters of the code. */
+    static final String STANDING = "web:", ARTERIAL = "\u5e79\u9053";
 
     /** /world web [世界] [半徑]：以所在位置（主控台為出生點）為中心畫地圖並給出連結 */
     /** /world web token create|show|revoke: standing codes for the whole map, for the console and tokaWorlds.edit only. */
@@ -1069,8 +1091,19 @@ final class WebMap implements Listener {
                     }
                     session.edited++;
                 }
-                roadEdits.add(wanted);
-                send(exchange, 200, "text/plain", new byte[0]);
+                var pending = new PendingRoad(wanted, new java.util.concurrent.CompletableFuture<>());
+                roadEdits.add(pending);
+                // The answer says whether the plan was really saved and read back; the page shows it.
+                RoadSave.Result result;
+                try {
+                    result = pending.result().get(10, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (java.util.concurrent.TimeoutException | InterruptedException | java.util.concurrent.ExecutionException late) {
+                    result = RoadSave.Result.failed("no answer from the server in time");
+                }
+                JsonObject answer = new JsonObject();
+                answer.addProperty("ok", result.ok());
+                answer.addProperty("reason", result.reason());
+                send(exchange, 200, "application/json", answer.toString().getBytes(StandardCharsets.UTF_8));
                 return;
             }
             if (method.equals("POST") && path.equals("/api/propose")) {
@@ -1175,7 +1208,7 @@ final class WebMap implements Listener {
         int x1 = Integer.parseInt(part[2]), z1 = Integer.parseInt(part[3]), x2 = Integer.parseInt(part[4]), z2 = Integer.parseInt(part[5]);
         if ((x1 == x2) == (z1 == z2)) return null;
         // The class words of tokaTerrain's road command: the arterial and the general road.
-        return new RoadEdit(by, part[0], part[1], x1, z1, x2, z2, add ? (part[6].equals("a") ? "\u5e79\u9053" : "\u4e00\u822c") : "");
+        return new RoadEdit(by, part[0], part[1], x1, z1, x2, z2, add ? (part[6].equals("a") ? ARTERIAL : "\u4e00\u822c") : "");
     }
 
     /** "x,z" of a block within reason, or null. */
