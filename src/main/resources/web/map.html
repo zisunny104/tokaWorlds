@@ -175,7 +175,7 @@ const REGION = 512, MAX_FETCHES = 4, FRESH = 60_000;
 const FAR_FRESH = 300_000, EMPTY_FRESH = 600_000, PER_SECOND = 8, BURST = 24, BACK_OFF = 60_000;
 /* region pictures kept in memory, about 1 MB each; those on screen are never dropped */
 const KEPT = 48;
-let frame = 0;
+let frame = 0, visible = 0;
 let key = '', info = null, world = '', scale = 2, cx = 0, cz = 0;
 let from, to, adding = true, moving = true, pan, pinch, fetching = 0, waiting = false;
 const TODO = '#ffd500'; // the colour of the layer of roads still to pave; only those are cut or merged
@@ -347,8 +347,9 @@ async function fetchRegion(r, of, rx, rz) {
   try {
     const response = await api(`/api/region?world=${encodeURIComponent(of)}&x=${rx}&z=${rz}`);
     if (response.status === 200) read(r, await response.arrayBuffer());
-    else { r.image = r.sum = null; r.drawn.clear(); }
-    r.empty = response.status !== 200;
+    /* a missing file can be a moment while the server swaps it: keep what is shown, ask again later */
+    else if (!r.image) r.drawn.clear();
+    r.empty = response.status !== 200 && !r.image;
     r.at = Date.now();
   } catch (error) {
     if (error.status === 429) held = Date.now() + BACK_OFF;
@@ -395,9 +396,11 @@ function checksum(buffer) {
 /** Drops the pictures seen longest ago once more than {@code KEPT} are held; they are fetched again when seen. */
 function forget() {
   const held = [...regions.values()].filter(r => r.image);
-  if (held.length <= KEPT) return;
+  /* zoomed far out many regions are on screen at once: keep those and as many again behind, so panning back finds them */
+  const keep = Math.max(KEPT, visible * 2);
+  if (held.length <= keep) return;
   held.sort((a, b) => a.used - b.used);
-  for (const r of held.slice(0, held.length - KEPT)) {
+  for (const r of held.slice(0, held.length - keep)) {
     if (r.used === frame || r.busy) continue;
     r.image = r.sum = null;
     r.at = 0;
@@ -1177,6 +1180,7 @@ function draw() {
   let any = false, pending = false;
   waiting = false;
   frame++;
+  visible = (Math.floor(right / REGION) - Math.floor(left / REGION) + 1) * (Math.floor(bottom / REGION) - Math.floor(top / REGION) + 1);
   for (let rx = Math.floor(left / REGION); rx <= Math.floor(right / REGION); rx++)
     for (let rz = Math.floor(top / REGION); rz <= Math.floor(bottom / REGION); rz++) {
       const r = region(rx, rz);
