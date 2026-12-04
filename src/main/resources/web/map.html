@@ -135,6 +135,7 @@ body.roading header{display:none}
       <summary data-t="edit"></summary>
       <label for="code" data-t="code"></label>
       <form class="code" id="enter"><input id="code" maxlength="24" autocomplete="off" spellcheck="false"><button data-t="enter"></button></form>
+      <p id="forgetRow" hidden><span data-t="stored"></span> <button id="forget" data-t="forget"></button></p>
     </details>
   </section>
   <section class="pick" hidden>
@@ -219,6 +220,8 @@ async function load(first) {
     info = await (await api('/api/info')).json();
   } catch (error) {
     if (key) {
+      /* the server refused it: not kept any longer */
+      if (error.status === 403) forgetCode();
       key = '';
       $('message').textContent = error.message;
       return load(first);
@@ -229,6 +232,9 @@ async function load(first) {
     $('editor').open = true;
     return;
   }
+  /* a code that worked stays on this device only, in the browser's own storage; it is sent as a header, never in an address */
+  if (key) remember('map-code', key);
+  $('forgetRow').hidden = !key;
   const names = Object.keys(info.worlds);
   $('world').replaceChildren(...names.map(n => new Option(n, n)));
   if (first && info.world) {
@@ -1475,6 +1481,7 @@ function mode(value) {
   for (const id of ['move', 'add', 'remove', 'point', 'road']) $(id).setAttribute('aria-pressed', id === value);
   canvas.style.cursor = moving ? 'grab' : 'crosshair';
 }
+function forgetCode() { try { localStorage.removeItem('map-code'); } catch (e) {} $('forgetRow').hidden = true; }
 function use(code) {
   key = code.trim().toUpperCase();
   $('code').value = key;
@@ -1482,6 +1489,7 @@ function use(code) {
   picked.clear();
   load(true);
 }
+$('forget').onclick = () => { forgetCode(); key = ''; $('code').value = ''; info = null; picked.clear(); $('message').textContent = ''; load(true); };
 $('enter').onsubmit = e => { e.preventDefault(); use($('code').value); };
 addEventListener('hashchange', () => use(location.hash.slice(1)));
 $('world').onchange = () => { go($('world').value, info.world === $('world').value ? info.center : info.worlds[$('world').value]); if (info.admin) poll(); };
@@ -1581,7 +1589,7 @@ $('send').onclick = async () => {
     $('message').textContent = text('sent', sent);
   } catch (error) { $('message').textContent = error.message; $('send').disabled = false; }
 };
-use(location.hash.slice(1));
+use(location.hash.slice(1) || remembered('map-code', ''));
 </script>
 </body>
 </html>

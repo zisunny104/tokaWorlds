@@ -640,6 +640,8 @@ web:
   roadOk: "確認"
   range: "框選範圍"
   rangeHint: "在地圖上拖出一塊範圍，可拖白色角落微調；上方顯示座標，按複製後貼給 Claude"
+  forget: "登出（忘記代碼）"
+  stored: "代碼存在這台裝置的瀏覽器裡。"
   rangeClear: "清除"
   rangeWorld: "世界 {0}"
   rangeBlocks: "方塊 {0}"
