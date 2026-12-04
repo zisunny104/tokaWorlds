@@ -56,6 +56,8 @@ final class WebMap implements Listener {
         final String world, owner;
         final int minX, minZ, size;
         final String code;
+        /** A standing code for the whole map: no radius, no world of its own, no counters. */
+        final boolean admin;
         /** Whether the player who opened the page may edit roads from it. */
         final boolean edit;
         final long expires;
@@ -66,8 +68,9 @@ final class WebMap implements Listener {
         volatile boolean refresh, drawing;
         long refreshed;
 
-        Session(String code, String world, String owner, int minX, int minZ, int size, boolean edit, long lifetime) {
+        Session(String code, String world, String owner, int minX, int minZ, int size, boolean edit, long lifetime, boolean admin) {
             this.code = code;
+            this.admin = admin;
             this.expires = System.currentTimeMillis() + lifetime;
             this.edit = edit;
             this.world = world;
@@ -642,7 +645,42 @@ final class WebMap implements Listener {
     }
 
     /** /world web [世界] [半徑]：以所在位置（主控台為出生點）為中心畫地圖並給出連結 */
+    /** /world web token create|show|revoke: standing codes for the whole map, for the console and tokaWorlds.edit only. */
+    private void token(CommandSender sender, String[] args) throws IOException {
+        if (sender instanceof Player && !sender.hasPermission("tokaWorlds.edit")) throw new IllegalStateException(t("err.web.tokenPermission"));
+        String action = args.length > 2 ? args[2].toLowerCase(java.util.Locale.ROOT) : "";
+        switch (action) {
+            case "create" -> {
+                String code = tokens().create(sender.getName());
+                sender.sendMessage(t("msg.web.tokenNew", code));
+                plugin.getLogger().info(t("log.web.tokenNew", sender.getName(), code.substring(code.length() - 4)));
+            }
+            case "show" -> {
+                var all = tokens().list();
+                if (all.isEmpty()) sender.sendMessage(t("msg.web.tokenNone"));
+                var format = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm");
+                for (var e : all) sender.sendMessage(t("msg.web.tokenRow", e.tail(), format.format(new java.util.Date(e.created())), e.by()));
+            }
+            case "revoke" -> {
+                if (args.length < 4) throw new IllegalArgumentException(t("err.usage.webToken"));
+                int gone = tokens().revoke(args[3]);
+                if (gone == 0) throw new IllegalArgumentException(t("err.web.tokenNone", args[3]));
+                sender.sendMessage(t("msg.web.tokenRevoked", args[3], gone));
+                plugin.getLogger().info(t("log.web.tokenRevoked", sender.getName(), args[3], gone));
+            }
+            default -> throw new IllegalArgumentException(t("err.usage.webToken"));
+        }
+    }
+
     void open(CommandSender sender, String[] args) {
+        if (args.length > 1 && args[1].equalsIgnoreCase("token")) {
+            try {
+                token(sender, args);
+            } catch (IOException broken) {
+                throw new IllegalStateException(t("err.web.tokenFile", broken.getMessage()));
+            }
+            return;
+        }
         if (server == null) throw new IllegalStateException(t("err.web.disabled"));
         Level level = args.length > 1 ? plugin.getServer().getLevelByName(args[1]) : sender instanceof Player player ? player.getLevel() : null;
         if (level == null) throw new IllegalArgumentException(t("err.usage.web"));
@@ -657,7 +695,7 @@ final class WebMap implements Listener {
         // Codes live in memory only: a restart ends every session, and at most MAX_SESSIONS are open at once.
         long minutes = Math.max(1, Math.min(MAX_MINUTES, plugin.getConfig().getInt("web.session-minutes", DEFAULT_MINUTES)));
         Session session = new Session(token, level.getFolderName(), sender.getName(), cx - radius, cz - radius, radius * 2 + 1,
-                sender.hasPermission("tokaWorlds.edit"), minutes * 60_000L);
+                sender.hasPermission("tokaWorlds.edit"), minutes * 60_000L, false);
         session.marks.addAll(regen.marked(session.world));
         sessions.put(token, session);
         draw(level, session, false);
@@ -796,17 +834,27 @@ final class WebMap implements Listener {
                 send(exchange, 200, "font/woff2", Files.readAllBytes(fontFile()));
                 return;
             }
-            String key = exchange.getRequestHeaders().getFirst("X-Key");
+            // The code travels in a header, never in the address.
+            String key = exchange.getRequestHeaders().getFirst("X-Key"), ip = ip(exchange);
             Session session = null;
             if (key != null && !key.isEmpty()) {
-                if (guessing()) {
+                if (guessing() || tooManyFrom(ip)) {
                     send(exchange, 429, "text/plain", new byte[0]);
                     return;
                 }
                 session = sessions.get(key.toUpperCase(java.util.Locale.ROOT));
                 if (session != null && System.currentTimeMillis() > session.expires) session = null;
                 if (session == null) {
+                    var standing = tokens().find(key);
+                    if (standing != null) {
+                        session = standing(standing, exchange);
+                        if (!method.equals("GET") || path.equals("/api/info")) plugin.getLogger().info(t("log.web.admin", standing.tail(), ip, method + " " + path));
+                    }
+                }
+                if (session == null) {
                     missed();
+                    missedFrom(ip);
+                    plugin.getLogger().warning(t("log.web.adminFail", ip, path));
                     send(exchange, 403, "text/plain", new byte[0]);
                     return;
                 }
@@ -821,18 +869,20 @@ final class WebMap implements Listener {
                 JsonObject info = new JsonObject(), list = new JsonObject();
                 Session own = session;
                 worlds.forEach((name, spawn) -> {
-                    if (open || name.equals(own.world)) list.add(name, pair(spawn[0], spawn[1]));
+                    if (open || own.admin || name.equals(own.world)) list.add(name, pair(spawn[0], spawn[1]));
                 });
                 info.add("worlds", list);
                 info.addProperty("players", showPlayers());
                 info.addProperty("heights", heightsAvailable());
                 if (session != null) {
                     info.addProperty("world", session.world);
-                    info.add("center", pair(session.minX + session.size / 2, session.minZ + session.size / 2));
+                    int[] spawn = worlds.get(session.world);
+                    info.add("center", session.admin && spawn != null ? pair(spawn[0], spawn[1]) : pair(session.minX + session.size / 2, session.minZ + session.size / 2));
                     info.addProperty("drawing", session.drawing);
                     info.addProperty("edit", session.edit);
+                    info.addProperty("admin", session.admin);
                     info.add("claims", array(session.claims));
-                    info.add("marks", array(session.marks));
+                    info.add("marks", array(session.admin ? regen.marked(session.world) : session.marks));
                 }
                 send(exchange, 200, "application/json", info.toString().getBytes(StandardCharsets.UTF_8));
                 return;
@@ -841,7 +891,7 @@ final class WebMap implements Listener {
                 var query = query(exchange.getRequestURI().getQuery());
                 String world = query.get("world");
                 int[] at = chunk(query.get("x") + "," + query.get("z"));
-                if (world == null || at == null || !worlds.containsKey(world) || !open && !world.equals(session.world)) {
+                if (world == null || at == null || !worlds.containsKey(world) || !open && !session.admin && !world.equals(session.world)) {
                     send(exchange, 400, "text/plain", new byte[0]);
                     return;
                 }
@@ -862,7 +912,7 @@ final class WebMap implements Listener {
             }
             if (method.equals("GET") && path.equals("/api/layers")) {
                 String world = query(exchange.getRequestURI().getQuery()).get("world");
-                if (world == null || !worlds.containsKey(world) || !open && !world.equals(session.world)) {
+                if (world == null || !worlds.containsKey(world) || !open && !session.admin && !world.equals(session.world)) {
                     send(exchange, 400, "text/plain", new byte[0]);
                     return;
                 }
@@ -875,7 +925,7 @@ final class WebMap implements Listener {
                 var query = query(exchange.getRequestURI().getQuery());
                 String world = query.get("world");
                 int[] at = chunk(query.get("x") + "," + query.get("z"));
-                if (world == null || at == null || !worlds.containsKey(world) || !open && !world.equals(session.world)) {
+                if (world == null || at == null || !worlds.containsKey(world) || !open && !session.admin && !world.equals(session.world)) {
                     send(exchange, 400, "text/plain", new byte[0]);
                     return;
                 }
@@ -891,7 +941,7 @@ final class WebMap implements Listener {
             }
             if (method.equals("GET") && path.equals("/api/players")) {
                 String world = query(exchange.getRequestURI().getQuery()).get("world");
-                if (world == null || !worlds.containsKey(world) || !open && !world.equals(session.world)) {
+                if (world == null || !worlds.containsKey(world) || !open && !session.admin && !world.equals(session.world)) {
                     send(exchange, 400, "text/plain", new byte[0]);
                     return;
                 }
@@ -903,6 +953,10 @@ final class WebMap implements Listener {
                 return;
             }
             if (method.equals("POST") && path.equals("/api/refresh")) {
+                if (session.admin) {
+                    send(exchange, 200, "text/plain", new byte[0]);
+                    return;
+                }
                 synchronized (session) {
                     if (session.drawing || System.currentTimeMillis() - session.refreshed < 30_000L) {
                         send(exchange, 429, "text/plain", new byte[0]);
@@ -933,7 +987,7 @@ final class WebMap implements Listener {
             if (method.equals("POST") && path.equals("/api/point")) {
                 int[] at = block(new String(exchange.getRequestBody().readNBytes(32), StandardCharsets.US_ASCII));
                 synchronized (session) {
-                    if (at == null || session.marked >= 50) {
+                    if (at == null || !session.admin && session.marked >= 50) {
                         send(exchange, 400, "text/plain", new byte[0]);
                         return;
                     }
@@ -946,7 +1000,7 @@ final class WebMap implements Listener {
             if (method.equals("POST") && path.equals("/api/road")) {
                 RoadEdit wanted = session.edit ? road(session.owner, new String(exchange.getRequestBody().readNBytes(96), StandardCharsets.US_ASCII)) : null;
                 synchronized (session) {
-                    if (wanted == null || session.edited >= 1000) {
+                    if (wanted == null || !session.admin && session.edited >= 1000) {
                         send(exchange, session.edit ? 400 : 403, "text/plain", new byte[0]);
                         return;
                     }
@@ -960,7 +1014,7 @@ final class WebMap implements Listener {
                 byte[] body = exchange.getRequestBody().readNBytes(MAX_BODY + 1);
                 List<String> chunks = body.length > MAX_BODY ? null : parse(session.world, new String(body, StandardCharsets.US_ASCII));
                 synchronized (session) {
-                    if (chunks == null || session.proposals >= 5) {
+                    if (chunks == null || !session.admin && session.proposals >= 5) {
                         send(exchange, 400, "text/plain", new byte[0]);
                         return;
                     }
@@ -972,6 +1026,49 @@ final class WebMap implements Listener {
             }
             send(exchange, 404, "text/plain", new byte[0]);
         }
+    }
+
+    /** The standing code in this request: a session of its own for the world the page is showing. */
+    private Session standing(AdminTokens.Entry entry, HttpExchange exchange) {
+        String asked = exchange.getRequestHeaders().getFirst("X-World");
+        var names = worlds.keySet();
+        String world = asked != null && names.contains(asked) ? asked : names.stream().sorted().findFirst().orElse("");
+        return new Session("", world, "web:" + entry.tail(), 0, 0, 0, true, Long.MAX_VALUE / 2, true);
+    }
+
+    private AdminTokens tokens;
+
+    private synchronized AdminTokens tokens() {
+        if (tokens == null) {
+            try {
+                tokens = new AdminTokens(plugin.getDataFolder().toPath().resolve("admin-tokens.json"));
+            } catch (IOException | RuntimeException broken) {
+                throw new IllegalStateException(t("err.web.tokenFile", broken.getMessage()));
+            }
+        }
+        return tokens;
+    }
+
+    /** The address of the visitor: the header named in web.proxy-header (behind a proxy) or the connection itself. */
+    private String ip(HttpExchange exchange) {
+        String header = plugin.getConfig().getString("web.proxy-header", "");
+        String value = header.isBlank() ? null : exchange.getRequestHeaders().getFirst(header);
+        if (value != null && !value.isBlank()) return value.split(",")[0].trim();
+        return exchange.getRemoteAddress().getAddress().getHostAddress();
+    }
+
+    /** Wrong codes per address in the running minute. */
+    private final Map<String, int[]> wrongFrom = new ConcurrentHashMap<>();
+
+    private boolean tooManyFrom(String ip) {
+        int[] seen = wrongFrom.get(ip);
+        return seen != null && seen[0] == System.currentTimeMillis() / 60_000 && seen[1] >= Math.max(1, plugin.getConfig().getInt("web.wrong-per-minute", 10));
+    }
+
+    private void missedFrom(String ip) {
+        long minute = System.currentTimeMillis() / 60_000;
+        if (wrongFrom.size() > 5000) wrongFrom.clear();
+        wrongFrom.compute(ip, (k, seen) -> seen == null || seen[0] != minute ? new int[]{(int) minute, 1} : new int[]{seen[0], seen[1] + 1});
     }
 
     private synchronized boolean guessing() {

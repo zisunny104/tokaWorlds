@@ -110,6 +110,11 @@ web:
   public-url: ""
   # 遊戲內 /world web 產生的編輯代碼有效幾分鐘（1～1440，預設 30）。代碼只存在記憶體，重新啟動就全部失效；同時最多 8 組。
   session-minutes: 30
+  # 常駐代碼（/world web token create）是整張地圖、不會過期的管理員代碼，只存雜湊於 admin-tokens.json。
+  # 前面有反向代理（nginx、Cloudflare）時，填入帶有訪客位址的標頭名稱（例如 CF-Connecting-IP 或 X-Forwarded-For），記錄與限流才會看到真實位址；沒有代理就留空。
+  proxy-header: ""
+  # 同一個位址每分鐘輸入錯誤代碼幾次後暫時拒絕。
+  wrong-per-minute: 10
   # PKCS12 憑證檔路徑與密碼；留空則是未加密的 HTTP。
   keystore: ""
   keystore-password: ""

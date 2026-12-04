@@ -123,7 +123,7 @@ body.roading header{display:none}
     <details id="editor">
       <summary data-t="edit"></summary>
       <label for="code" data-t="code"></label>
-      <form class="code" id="enter"><input id="code" maxlength="8" autocomplete="off" spellcheck="false"><button data-t="enter"></button></form>
+      <form class="code" id="enter"><input id="code" maxlength="24" autocomplete="off" spellcheck="false"><button data-t="enter"></button></form>
     </details>
   </section>
   <section class="pick" hidden>
@@ -194,14 +194,14 @@ const outlines = new Map();
 let anchors = [], anchorsAt = 0, pointing = false, tap = null;
 
 function api(path, options = {}) {
-  return fetch(path, {...options, headers: key ? {'X-Key': key} : {}}).then(r => {
+  return fetch(path, {...options, headers: key ? {'X-Key': key, 'X-World': world} : {}}).then(r => {
     if (!r.ok) throw Object.assign(new Error(text(r.status === 403 ? (key ? 'badCode' : 'expired') : 'refused')), {status: r.status});
     return r;
   });
 }
 
 /** Whether chunks of the world on screen can be picked. */
-const picking = () => !!info && info.world === world;
+const picking = () => !!info && (info.admin || info.world === world);
 
 async function load(first) {
   try {
@@ -1378,7 +1378,7 @@ function use(code) {
 }
 $('enter').onsubmit = e => { e.preventDefault(); use($('code').value); };
 addEventListener('hashchange', () => use(location.hash.slice(1)));
-$('world').onchange = () => go($('world').value, info.world === $('world').value ? info.center : info.worlds[$('world').value]);
+$('world').onchange = () => { go($('world').value, info.world === $('world').value ? info.center : info.worlds[$('world').value]); if (info.admin) poll(); };
 $('fold').onclick = () => {
   const closed = document.querySelector('aside').classList.toggle('closed');
   const label = text(closed ? 'unfold' : 'fold');
