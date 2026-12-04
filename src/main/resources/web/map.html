@@ -67,6 +67,9 @@ summary{cursor:pointer;font-size:13px;margin-top:6px;color:#aaa}
 .rangebar .row{display:flex;gap:6px}
 .rangebar button{min-height:40px;min-width:64px;padding:3px 10px 5px}
 @media (max-width:720px){.rangebar{top:56px;font-size:13px}.rangebar .rangetext{flex-direction:column}}
+.helpsheet{left:50%;top:50%;transform:translate(-50%,-50%);z-index:3;width:min(560px,calc(100% - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:10px 14px;font-size:14px;text-shadow:2px 2px 0 var(--shade)}
+.helpsheet h2{margin:0 0 6px;font-size:16px;color:#ffff55}
+.helpsheet p{margin:0 0 6px}
 .roadbar .row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
 .roadbar button{min-height:40px;min-width:44px;padding:3px 8px 5px}
 .roadbar .layer{font-size:13px}
@@ -114,12 +117,18 @@ body.roading header{display:none}
   <button id="clear" class="pick" disabled data-t="clear" hidden></button>
   <button id="refresh" class="pick" data-t="refresh" hidden></button>
   <button id="range" aria-pressed="false" data-t="range"></button>
+  <button id="helpBtn" data-a="help">?</button>
   <button id="out" data-a="zoomOut">－</button>
   <button id="in" data-a="zoomIn">＋</button>
 </nav>
 <section class="float rangebar" id="rangeBar" hidden aria-live="polite">
   <div class="rangetext"><div id="rangeWorld"></div><div id="rangeBlocks"></div><div id="rangeChunks"></div><div id="rangeSize"></div></div>
   <div class="row"><button id="rangeCopy" class="primary" data-t="copy"></button><button id="rangeClear" data-t="rangeClear"></button></div>
+</section>
+<section class="float helpsheet" id="help" hidden role="dialog" aria-labelledby="helpTitle">
+  <h2 id="helpTitle" data-t="help"></h2>
+  <p data-t="helpGlobal"></p><p data-t="helpTools"></p><p data-t="helpRange"></p><p data-t="helpRoad"></p>
+  <button id="helpClose" data-t="close"></button>
 </section>
 <main><canvas></canvas><p id="empty" role="status"></p></main>
 <div class="float" id="detail" hidden></div>
@@ -772,7 +781,7 @@ async function mark(e) {
 /* road editing: a draft of one road (picked or new), the part of it that moves, and the placing of a new road */
 /* a finger needs bigger targets than a mouse; it follows the device that touched last, so a touch laptop works for both */
 let coarse = matchMedia('(pointer: coarse)').matches;
-const history = [];
+const history = [], redo = [];
 let sideWas = false;
 let nudged = 0;
 let part = 'mid', placing = null, kind = remembered('road-kind', 'g');
@@ -992,10 +1001,26 @@ function applyRoad() {
   const same = r => r.id === c.id && r.a.join() === c.a.join() && r.b.join() === c.b.join();
   const body = (c.fresh ? ['add', c.id, ...c.a, ...c.b, kind] : ['edit', c.id, ...c.a, ...c.b]).join(',');
   history.push(c.fresh ? {op: 'add', id: c.id} : {op: 'edit', id: c.id, a: c.from.a.slice(), b: c.from.b.slice()});
+  redo.length = 0;
   if (history.length > 50) history.shift();
   roadCall(body, c.id, () => roads().some(same));
   c.from = {a: c.a.slice(), b: c.b.slice()};
   c.dirty = c.fresh = false;
+  roadPanel();
+}
+/** Goes forward again over a step that was taken back; any new edit empties these. */
+function redoRoad() {
+  const next = redo.pop();
+  if (!next) return;
+  clearTimeout(nudged);
+  if (next.op === 'add') {
+    roadCall(['add', next.id, ...next.a, ...next.b, next.kind].join(','), next.id, () => roads().some(r => r.id === next.id));
+    history.push({op: 'add', id: next.id});
+  } else {
+    show({id: next.id, a: next.a, b: next.b});
+    roadCall(['edit', next.id, ...next.a, ...next.b].join(','), next.id, () => roads().some(r => r.id === next.id && r.a.join() === next.a.join() && r.b.join() === next.b.join()));
+    history.push(next.back);
+  }
   roadPanel();
 }
 /** The step before: an edit goes back to the ends it had, an added road is taken away again. */
@@ -1003,7 +1028,9 @@ function undoRoad() {
   const last = history.pop();
   if (!last) return;
   clearTimeout(nudged);
-  if (last.op === 'batch') { undoBatch(last); roadPanel(); return; }
+  if (last.op === 'batch') { redo.length = 0; undoBatch(last); roadPanel(); return; }
+  const now = roads().find(r => r.id === last.id);
+  if (now) redo.push(last.op === 'add' ? {op: 'add', id: last.id, a: now.a.slice(), b: now.b.slice(), kind: now.kind ?? kind} : {op: 'edit', id: last.id, a: now.a.slice(), b: now.b.slice(), back: last});
   if (last.op === 'add') {
     roadCall('remove,' + last.id, last.id, () => !roads().some(r => r.id === last.id));
     if (chosen?.id === last.id) chosen = null;
@@ -1446,21 +1473,64 @@ canvas.onpointercancel = e => release(e, !!grab);
 addEventListener('pagehide', settle);
 addEventListener('visibilitychange', () => { if (document.hidden) settle(); });
 addEventListener('resize', later);
-/* keyboard for the mouse: arrows nudge the part in hand, Esc lets go, Ctrl+Z goes a step back */
+/* keyboard: see the help sheet (? or H); typing in a field is never taken */
+const typing = e => e.target.matches?.('input[type=text],input:not([type]),textarea,select,[contenteditable]');
+const toolKey = {m: 'move', a: 'add', r: 'remove', p: 'point', d: 'road'};
+function toolsEscape() {
+  if (!$('help').hidden) { $('help').hidden = true; return; }
+  if (roadMode) {
+    if (chosen || placing || plan || boxing || area) cancelRoad(); else mode('move');
+    return;
+  }
+  if (area) { clearRange(); return; }
+  if (ranging) { $('range').click(); return; }
+  if (!moving) mode('move');
+}
 addEventListener('keydown', e => {
-  if (!roadMode || e.target.matches?.('input[type=text],input:not([type]),textarea,select')) return;
-  if (e.key === 'Escape') { cancelRoad(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undoRoad(); return; }
-  const step = e.shiftKey ? 5 : 1, move = {ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step]}[e.key];
-  if (!move || !chosen) return;
+  if (typing(e) || e.altKey) return;
+  const k = e.key, low = k.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl) {
+    if (!roadMode) return;
+    if (low === 'z' && !e.shiftKey) { e.preventDefault(); undoRoad(); }
+    else if (low === 'y' || low === 'z' && e.shiftKey) { e.preventDefault(); redoRoad(); }
+    return;
+  }
+  if (k === 'Escape') { toolsEscape(); return; }
+  if (k === '?' || low === 'h') { $('help').hidden = !$('help').hidden; return; }
+  if (!$('help').hidden) return;
+  if (k === '+' || k === '=') { step(1); return; }
+  if (k === '-' || k === '_') { step(-1); return; }
+  if (k === 'Home') { if (info?.center) go(world, info.world === world ? info.center : info.worlds[world]); return; }
+  if (roadMode) {
+    if (k === 'Enter' && plan) { e.preventDefault(); runPlan(); return; }
+    if ((k === 'Delete' || k === 'Backspace') && chosen) { e.preventDefault(); removeRoad(); return; }
+  } else {
+    if (low === 'b') { $('range').click(); return; }
+    if (area && low === 'c') { $('rangeCopy').click(); return; }
+    if (area && (k === 'Delete' || k === 'Backspace')) { e.preventDefault(); clearRange(); return; }
+  }
+  if (toolKey[low] && !(toolKey[low] !== 'move' && toolKey[low] !== 'road' && $('add').hidden) && !(low === 'd' && $('road').hidden)) {
+    if (ranging) $('range').click();
+    mode(toolKey[low]);
+    return;
+  }
+  const dir = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[k];
+  if (!dir) return;
   e.preventDefault();
-  // across the road moves it sideways; along the road moves the end picked (A or B)
-  const vertical = upright(chosen), sideways = vertical ? move[0] !== 0 : move[1] !== 0;
-  if (!sideways && part === 'mid') return;
-  const was = part, delta = sideways ? move[vertical ? 0 : 1] : move[vertical ? 1 : 0];
-  if (sideways) part = 'mid';
-  nudge(delta);
-  part = was;
+  if (roadMode && chosen) {
+    const n = e.shiftKey ? 5 : 1, vertical = upright(chosen), sideways = vertical ? dir[0] !== 0 : dir[1] !== 0;
+    if (!sideways && part === 'mid') return;
+    const was = part, delta = (sideways ? dir[vertical ? 0 : 1] : dir[vertical ? 1 : 0]) * n;
+    if (sideways) part = 'mid';
+    nudge(delta);
+    part = was;
+  } else if (!roadMode && ranging && area) {
+    /* a box in hand moves a block at a time (a chunk with Shift) instead of the map */
+    const n = e.shiftKey ? 16 : 1;
+    area = [area[0] + dir[0] * n, area[1] + dir[1] * n, area[2] + dir[0] * n, area[3] + dir[1] * n];
+    fillRange();
+    later();
+  } else shift(dir[0] * (e.shiftKey ? 240 : 60), dir[1] * (e.shiftKey ? 240 : 60));
 });
 /* what has been drawn since is fetched while the page stays open */
 setInterval(() => { if (!document.hidden) later(); }, FRESH);
@@ -1589,6 +1659,13 @@ $('send').onclick = async () => {
     $('message').textContent = text('sent', sent);
   } catch (error) { $('message').textContent = error.message; $('send').disabled = false; }
 };
+$('helpBtn').onclick = () => $('help').hidden = !$('help').hidden;
+$('helpClose').onclick = () => $('help').hidden = true;
+/* the key of each button, in its tip */
+for (const [id, key] of [['move', 'M'], ['add', 'A'], ['remove', 'R'], ['point', 'P'], ['road', 'D'], ['range', 'B'], ['in', '+'], ['out', '-'], ['helpBtn', 'H'], ['rUndo', 'Ctrl+Z'], ['rOk', 'Enter'], ['rDel', 'Delete'], ['rCancel', 'Esc'], ['rangeCopy', 'C'], ['rangeClear', 'Delete']]) {
+  const b = $(id);
+  b.title = `${b.textContent.trim() || b.getAttribute('aria-label') || ''} (${key})`;
+}
 use(location.hash.slice(1) || remembered('map-code', ''));
 </script>
 </body>
