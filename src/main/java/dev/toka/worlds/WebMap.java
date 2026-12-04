@@ -101,6 +101,8 @@ final class WebMap implements Listener {
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private record MainTask(java.util.function.Supplier<String> job, java.util.concurrent.CompletableFuture<String> done) {}
     /** Work for the server thread whose outcome the page waits for: null is done, anything else is the reason it was not. */
+    /** When an administrator code last asked for a redraw, by owner: one in 30 seconds. */
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> adminRefreshed = new java.util.concurrent.ConcurrentHashMap<>();
     private final ConcurrentLinkedQueue<MainTask> mainTasks = new ConcurrentLinkedQueue<>();
     private final Map<Long, byte[]> colors = new java.util.HashMap<>();
     private final SecureRandom random = new SecureRandom();
@@ -149,7 +151,7 @@ final class WebMap implements Listener {
 
     private String t(String key, Object... args) { return messages.text(key, args); }
 
-    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "heights", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "road", "roadAdd", "roadGeneral", "roadArterial", "roadSnap", "roadWhole", "roadApply", "roadUndo", "roadCancel", "roadDelete", "roadSent", "roadApplied", "roadSaved", "roadNotSaved", "roadFailed", "roadConfirm", "roadLength", "roadStart", "roadEnd", "roadPick", "roadSide", "roadAlong", "roadBox", "roadMerge", "roadOk", "roadBoxHint", "range", "rangeHint", "rangeClear", "forget", "stored", "help", "helpGlobal", "helpTools", "helpRange", "helpRoad", "rangeWorld", "rangeBlocks", "rangeChunks", "rangeSize", "copy", "copied", "roadNothing", "roadTooMany", "roadPlanBox", "roadPlanMerge", "roadWorking", "send", "expired", "refused", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
+    static final List<String> PAGE_TEXTS = List.of("title", "loading", "tools", "move", "add", "remove", "clear", "refresh", "zoomOut", "zoomIn", "fold", "unfold", "picked", "cursor", "chunk", "legend", "legendPick", "legendClaim", "legendMark", "layers", "players", "heights", "regions", "facilities", "claims", "under", "edit", "point", "pointRough", "pointSent", "road", "roadAdd", "roadGeneral", "roadArterial", "roadSnap", "roadWhole", "roadApply", "roadUndo", "roadCancel", "roadDelete", "roadSent", "roadApplied", "roadSaved", "roadNotSaved", "roadFailed", "roadConfirm", "roadLength", "roadStart", "roadEnd", "roadPick", "roadSide", "roadAlong", "roadBox", "roadMerge", "roadOk", "roadBoxHint", "range", "rangeHint", "rangeClear", "forget", "stored", "help", "helpGlobal", "helpTools", "helpRange", "helpRoad", "rangeWorld", "rangeBlocks", "rangeChunks", "rangeSize", "copy", "copied", "roadNothing", "roadTooMany", "roadPlanBox", "roadPlanMerge", "roadWorking", "send", "expired", "refused", "refreshView", "refreshViewTip", "refreshQueued", "refreshDone", "redrawing", "tooSoon", "sent", "world", "code", "enter", "readonly", "badCode", "selecting", "nothing", "size", "boxes", "close", "owner");
 
     /** The page in the current language; its texts are the web.* keys and are put in at every request, so a reload shows. */
     static byte[] localised(String page, Messages messages) {
@@ -646,8 +648,11 @@ final class WebMap implements Listener {
     }
 
     /** The answer a page reads: whether it was saved, and when not why. */
-    private static void answer(HttpExchange exchange, String reason) throws IOException {
+    private static void answer(HttpExchange exchange, String reason) throws IOException { answer(exchange, reason, 0); }
+
+    private static void answer(HttpExchange exchange, String reason, int count) throws IOException {
         JsonObject answer = new JsonObject();
+        answer.addProperty("count", count);
         answer.addProperty("ok", reason == null);
         answer.addProperty("reason", reason == null ? "" : reason);
         send(exchange, 200, "application/json", answer.toString().getBytes(StandardCharsets.UTF_8));
@@ -944,6 +949,7 @@ final class WebMap implements Listener {
                 info.add("worlds", list);
                 info.addProperty("players", showPlayers());
                 info.addProperty("heights", heightsAvailable());
+                info.addProperty("queued", stale.size());
                 if (session != null) {
                     info.addProperty("world", session.world);
                     int[] spawn = worlds.get(session.world);
@@ -1081,7 +1087,31 @@ final class WebMap implements Listener {
             }
             if (method.equals("POST") && path.equals("/api/refresh")) {
                 if (session.admin) {
-                    send(exchange, 200, "text/plain", new byte[0]);
+                    // An administrator draws again what the page shows, through the same queue as /world redraw area.
+                    RefreshArea shown = RefreshArea.parse(new String(exchange.getRequestBody().readNBytes(64), StandardCharsets.US_ASCII));
+                    if (shown == null || cache == null) {
+                        send(exchange, 400, "text/plain", new byte[0]);
+                        return;
+                    }
+                    long now = System.currentTimeMillis();
+                    Long last = adminRefreshed.get(session.owner);
+                    if (last != null && now - last < 30_000L) {
+                        send(exchange, 429, "text/plain", new byte[0]);
+                        return;
+                    }
+                    if (shown.tooLarge()) {
+                        answer(exchange, t("err.web.refreshTooBig", RefreshArea.MAX_CHUNKS), 0);
+                        return;
+                    }
+                    adminRefreshed.put(session.owner, now);
+                    String world = session.world, by = session.owner;
+                    int[] taken = new int[1];
+                    String failed = onMain(() -> {
+                        taken[0] = stale.addArea(world, shown.x1() >> 4, shown.z1() >> 4, shown.x2() >> 4, shown.z2() >> 4);
+                        return null;
+                    });
+                    if (failed == null) plugin.getLogger().info(t("log.web.refreshArea", by, world, shown.x1() + "," + shown.z1() + "," + shown.x2() + "," + shown.z2(), ip, taken[0]));
+                    answer(exchange, failed, taken[0]);
                     return;
                 }
                 synchronized (session) {

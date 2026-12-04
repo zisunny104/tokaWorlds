@@ -159,6 +159,7 @@ err:
     world: "World ${0} is not loaded."
     terrain: "No terrain has been made there."
   web:
+    refreshTooBig: "Area too large (at most ${0} chunks); zoom in and press again."
     notSaved: "Not saved"
     noAnswer: "The server did not answer in time; whether it was saved is unknown"
     disabled: "The web map is off (config web.enabled; restart after changing it)"
@@ -352,6 +353,7 @@ ui:
 
 log:
   web:
+    refreshArea: "Web redraw of the visible area by ${0}: ${1} ${2} (${3}), ${4} chunks queued"
     point: "Web point ${0}: ${1} ${2} -> #${3}"
     proposal: "Web area proposal ${0}: ${1}, ${2} chunks"
     refresh: "Web redraw requested by ${0}: ${1} (${2})"
@@ -489,6 +491,10 @@ web:
   add: "Select"
   remove: "Deselect"
   clear: "Clear"
+  refreshView: "Redraw view"
+  refreshViewTip: "Draw the part of the map on screen again (not a layer reload)"
+  refreshQueued: "{0} chunks queued for redraw; the picture reloads when done"
+  refreshDone: "Redraw finished, view reloaded"
   refresh: "Update"
   zoomOut: "Zoom out"
   zoomIn: "Zoom in"

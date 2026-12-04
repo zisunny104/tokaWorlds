@@ -269,6 +269,8 @@ function state() {
   const on = picking();
   document.querySelectorAll('.pick').forEach(e => e.hidden = !on);
   $('road').hidden = !(on && info.edit);
+  $('refresh').textContent = text(info?.admin ? 'refreshView' : 'refresh');
+  $('refresh').title = text(info?.admin ? 'refreshViewTip' : 'refresh');
   $('title').textContent = world || text('title');
   $('status').textContent = on ? (info.drawing ? text('redrawing') : text('selecting', world)) : text('readonly');
   canvas.style.cursor = on && !moving ? 'crosshair' : 'grab';
@@ -1654,7 +1656,28 @@ $('rangeCopy').onclick = async () => {
 $('move').onclick = () => mode('move');
 $('add').onclick = () => mode('add');
 $('remove').onclick = () => mode('remove');
+/** An administrator's button: the part of the map on screen is drawn again, and the picture follows while the server works through it. */
+async function refreshView() {
+  const half = [canvas.width / 2 / scale, canvas.height / 2 / scale], box = [cx - half[0], cz - half[1], cx + half[0], cz + half[1]].map(Math.floor);
+  try {
+    const answer = await (await api('/api/refresh', {method: 'POST', body: box.join(',')})).json();
+    if (!answer.ok) throw new Error(answer.reason);
+    say(text('refreshQueued', answer.count));
+    watchRedraw(0);
+  } catch (error) { say(error.status === 429 ? text('tooSoon') : error.message, true); }
+}
+function watchRedraw(tries) {
+  setTimeout(async () => {
+    let queued = 0;
+    try { queued = (await (await api('/api/info')).json()).queued ?? 0; } catch (error) { return; }
+    regions.forEach(r => r.at = 0);
+    later();
+    if (queued > 0 && tries < 120) watchRedraw(tries + 1);
+    else say(text('refreshDone'));
+  }, 5000);
+}
 $('refresh').onclick = async () => {
+  if (info?.admin) return refreshView();
   try {
     await api('/api/refresh', {method: 'POST'});
     info.drawing = true;
