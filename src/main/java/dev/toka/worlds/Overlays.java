@@ -14,7 +14,7 @@ import java.util.stream.Stream;
 
 /**
  * Drawings put over the web map from outside the plugin: every *.json file in a folder is one layer,
- * {"world", "name", "color", "lines": [[[x, z], ...]], "points": [{"x", "z", "name"}]}. Anyone who sees the map sees them.
+ * {"world", "name", "color", "group" (terrain, road, rail or admin; otherwise other), "lines": [[[x, z], ...]], "points": [{"x", "z", "name"}]}. Anyone who sees the map sees them.
  */
 final class Overlays {
     private Overlays() {}
@@ -45,6 +45,7 @@ final class Overlays {
     /** The page draws what it is given, so the shape is checked here. */
     private static void check(JsonObject layer) {
         for (String key : new String[]{"world", "name", "color"}) layer.get(key).getAsString();
+        if (layer.has("group")) layer.get("group").getAsString();
         if (layer.has("lines")) for (JsonElement line : layer.getAsJsonArray("lines"))
             for (JsonElement point : line.getAsJsonArray()) {
                 point.getAsJsonArray().get(0).getAsDouble();
