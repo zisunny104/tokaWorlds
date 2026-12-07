@@ -503,21 +503,36 @@ final class WebMap implements Listener {
         BaseFullChunk chunk = level.getChunk(x, z, false);
         byte[] drawn = null;
         if (chunk != null && chunk.isGenerated()) {
-            drawn = pixels(level, chunk);
+            drawn = pixels(level, chunk, edge(level, x, z - 1));
             // A redraw writes only what changed.
             byte[] old = redraw ? cache.get(world, x, z) : null;
             if (old == null || !java.util.Arrays.equals(old, drawn)) cache.put(world, x, z, drawn);
         }
-        if (!loaded && chunk != null) {
-            // Our own unload is not a change by anyone: without this flag every drawn chunk would queue itself again.
-            ownUnload = true;
-            try {
-                level.unloadChunk(x, z, true, false);
-            } finally {
-                ownUnload = false;
-            }
-        }
+        if (!loaded && chunk != null) unload(level, x, z);
         return drawn;
+    }
+
+    /** Our own unload is not a change by anyone: without this flag every drawn chunk would queue itself again. */
+    private void unload(Level level, int x, int z) {
+        ownUnload = true;
+        try {
+            level.unloadChunk(x, z, true, false);
+        } finally {
+            ownUnload = false;
+        }
+    }
+
+    /** The surface heights of the southmost row of a chunk, for the shading of the chunk south of it; null without terrain. */
+    private int[] edge(Level level, int x, int z) {
+        boolean loaded = level.getChunkIfLoaded(x, z) != null;
+        BaseFullChunk chunk = level.getChunk(x, z, false);
+        int[] row = null;
+        if (chunk != null && chunk.isGenerated()) {
+            row = new int[16];
+            for (int i = 0; i < 16; i++) row[i] = surface(level, chunk, i, 15);
+        }
+        if (!loaded && chunk != null) unload(level, x, z);
+        return row;
     }
 
     /**
@@ -837,31 +852,17 @@ final class WebMap implements Listener {
 
     /**
      * 16×16 RGB seen from above, coloured like the in-game map: the highest block that has a map colour, lighter where the
-     * ground rises towards the south and darker where it falls (the first row of a chunk has no neighbour and stays level).
+     * ground rises towards the south and darker where it falls. The first row is compared with {@code above}, the last row of
+     * the chunk to the north, and stays level only where that chunk has no terrain.
      */
-    private byte[] pixels(Level level, BaseFullChunk chunk) {
+    private byte[] pixels(Level level, BaseFullChunk chunk, int[] above) {
         byte[] rgb = new byte[16 * 16 * 3];
         int bottom = level.getMinBlockY();
-        int[] north = new int[16];
+        int[] north = above == null ? new int[16] : above;
         for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
-            int y = chunk.getHighestBlockAt(x, z);
-            // Seen from above, a world with a roof (bedrock on top, as in the nether) is all roof: look under it.
-            if (y > bottom && chunk.getBlockId(x, y, z) == Block.BEDROCK) {
-                int under = y;
-                while (under > bottom && chunk.getBlockId(x, under, z) != 0) under--;
-                if (under > bottom) y = under;
-            }
-            byte[] color = null;
-            // Air, glass and other blocks without a map colour show what is under them.
-            for (; y >= bottom; y--) {
-                int id = chunk.getBlockId(x, y, z);
-                if (id == 0) continue;
-                int meta = chunk.getBlockData(x, y, z);
-                color = colors.computeIfAbsent((long) id << 32 | meta, k -> color(id, meta));
-                if (color.length > 0) break;
-            }
-            if (color == null || color.length == 0) color = new byte[3];
-            int shade = z == 0 || y == north[x] ? 220 : y > north[x] ? 255 : 180;
+            int y = surface(level, chunk, x, z);
+            byte[] color = y < bottom ? new byte[3] : colorAt(chunk, x, y, z);
+            int shade = (z == 0 && above == null) || y == north[x] ? 220 : y > north[x] ? 255 : 180;
             if (y >= bottom && water(chunk.getBlockId(x, y, z))) {
                 // Water is shaded by depth, with the checker dither of the in-game map between the steps.
                 int depth = 1;
@@ -873,6 +874,26 @@ final class WebMap implements Listener {
             for (int c = 0; c < 3; c++) rgb[(z * 16 + x) * 3 + c] = (byte) ((color[c] & 0xff) * shade / 255);
         }
         return rgb;
+    }
+
+    /** The highest block with a map colour, or one under the bottom of the world when there is none. */
+    private int surface(Level level, BaseFullChunk chunk, int x, int z) {
+        int bottom = level.getMinBlockY();
+        int y = chunk.getHighestBlockAt(x, z);
+        // Seen from above, a world with a roof (bedrock on top, as in the nether) is all roof: look under it.
+        if (y > bottom && chunk.getBlockId(x, y, z) == Block.BEDROCK) {
+            int under = y;
+            while (under > bottom && chunk.getBlockId(x, under, z) != 0) under--;
+            if (under > bottom) y = under;
+        }
+        // Air, glass and other blocks without a map colour show what is under them.
+        for (; y >= bottom; y--) if (chunk.getBlockId(x, y, z) != 0 && colorAt(chunk, x, y, z).length > 0) return y;
+        return bottom - 1;
+    }
+
+    private byte[] colorAt(BaseFullChunk chunk, int x, int y, int z) {
+        int id = chunk.getBlockId(x, y, z), meta = chunk.getBlockData(x, y, z);
+        return colors.computeIfAbsent((long) id << 32 | meta, k -> color(id, meta));
     }
 
     private static boolean water(int id) {
