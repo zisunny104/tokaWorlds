@@ -879,7 +879,8 @@ final class WebMap implements Listener {
     /** The highest block with a map colour, or one under the bottom of the world when there is none. */
     private int surface(Level level, BaseFullChunk chunk, int x, int z) {
         int bottom = level.getMinBlockY();
-        int y = chunk.getHighestBlockAt(x, z);
+        // Not the cached height: bulk writes leave it stale, and the map would show what lies under the new surface.
+        int y = chunk.getHighestBlockAt(x, z, false);
         // Seen from above, a world with a roof (bedrock on top, as in the nether) is all roof: look under it.
         if (y > bottom && chunk.getBlockId(x, y, z) == Block.BEDROCK) {
             int under = y;
