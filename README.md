@@ -114,3 +114,5 @@ Java 版本見 `pom.xml`。建置：`build.ps1`。
 以 [GNU General Public License v3.0](LICENSE) 授權。
 
 Copyright © zisunny104 與貢獻者。
+
+[授權沿革與致謝](ACKNOWLEDGMENTS.md)
