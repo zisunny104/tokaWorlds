@@ -55,7 +55,7 @@ public final class Main extends PluginBase implements Listener {
     private Regen regen;
     private WebMap web;
     void forgetTile(String world,int x,int z){if(web!=null)web.forget(world,x,z);}
-    /** For other plugins (look the plugin up by name, call by reflection): the map tile of this chunk is out of date and is drawn again soon; the old tile stays until then. */
+    /** API: other plugins look this one up by name and call by reflection; the map tile of this chunk is out of date and is drawn again soon; the old tile stays until then. */
     public void markDirty(String world,int chunkX,int chunkZ){if(web!=null)web.forget(world,chunkX,chunkZ);}
     /** Same for the rectangle of chunks between two corners (chunk coordinates, either order). */
     public void markDirtyArea(String world,int chunkX1,int chunkZ1,int chunkX2,int chunkZ2){if(web!=null)web.forgetArea(world,chunkX1,chunkZ1,chunkX2,chunkZ2);}
