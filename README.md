@@ -46,15 +46,15 @@
 
 ### 網頁地圖
 
-`web.enabled` 開啟後可在網頁看各世界的俯視地圖。地圖會慢慢畫完已載入世界的所有已產生區塊（預設世界先畫，出生點往外；地獄畫基岩頂以下），有玩家在線時放慢；之後每小時再補新的部分。
+`web.enabled` 開啟後可在網頁看各世界的俯視地圖。地圖逐步繪製已載入世界中已產生的區塊（預設世界先畫，出生點往外；地獄畫基岩頂以下），有玩家在線時放慢；之後每小時再補新的部分。
 
-瀏覽時點一下地圖，會列出該處的區域、設施、領地名稱、座標範圍與大小。地圖上可開關三個圖層：區域、設施、領地（tokaRegions、tokaLand 的範圍，約每 30 秒更新）。點選可看領地擁有者 (需 tokaLand 0.3.30 以上)；名稱與擁有者和遊戲內一樣公開。
+瀏覽時點一下地圖，會列出該處的區域、設施、領地名稱、座標範圍與大小。地圖上可開關三個圖層：區域、設施、領地（tokaRegions、tokaLand 的範圍，約每 30 秒更新）。點選可看領地擁有者 (需新版 tokaLand)；名稱與擁有者和遊戲內一樣公開。
 
 自訂圖層：把 JSON 檔放進 `plugins/tokaWorlds/overlays/`，一個檔案一個圖層，約每 30 秒重讀，可在地圖上個別開關。看得到地圖的人都看得到。格式：`{"world":"world","name":"圖層名稱","color":"#ff7a1a","lines":[[[x,z],[x,z]]],"points":[{"x":0,"z":0,"name":"車站"}]}`
 
 編輯模式 (輸入代碼後) 可按「定位點」在地圖上點選，自動編號；遊戲內 `/world point tp <編號>` 前往，站到正確位置後 `/world point set <編號>`。另有 `list`、`add [說明]`、`note`、`remove`。定位點只記座標，不公開顯示。
 
-`web.public` 開啟時任何人打開網址就能唯讀瀏覽（看得到大家的建築）。框選需要代碼：管理員用 `/world web [世界] [半徑]` 產生 30 分鐘有效的代碼與連結，在網頁輸入代碼（或直接開連結）後可在該世界框選送出提案。`web.public-url` 留空時連結用伺服器 IP 加 `web.port`（預設 8805，防火牆要開放）。
+`web.public` 開啟時任何人打開網址就能唯讀瀏覽（可看到所有建築）。框選需要代碼：管理員用 `/world web [世界] [半徑]` 產生 30 分鐘有效的代碼與連結，在網頁輸入代碼（或直接開連結）後可在該世界框選送出提案。`web.public-url` 留空時連結用伺服器 IP 加 `web.port`（預設 8805，防火牆要開放）。
 
 伺服器用 `/world proposals` 查看提案。`/world approve [編號]`（只有一個提案時可省略）同意後直接備份並刪除整批，不需進入維護；世界裡有玩家時，等全部離開才開始（`/world regen cancel` 取消，重啟後不會自動接續）。含領地的區塊略過，加 `--force` 才連領地刪除。`reject <編號>` 退回。對外開放建議設定 `web.keystore` 使用 HTTPS。像素字型為[縫合像素字型](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL）。
 
@@ -87,3 +87,30 @@
 - **為什麼 `confirm` 說尚未檢查？** 請先執行 `/world check`，待辦有變動後需重新檢查。
 - **更名連動無法通過檢查？** 確認該次更名使用 `--link`，或 `link-on-rename` 為 `true`。住家連動只支援轉接程式認得的 tokaPortal 住家格式。遇到不支援的格式時，需更新轉接程式，或以 `--no-link` 只更名世界。
 - **更名後玩家沒有被送回原位？** 世界恢復且服務正常後，可輸入 `/world return`。停用世界成功時不會保留該世界的返回紀錄。
+
+## 依賴
+
+### 必要
+
+| 項目 | 用途 |
+| --- | --- |
+| Nukkit | 伺服器核心 |
+
+### 選用
+
+| 項目 | 用途 |
+| --- | --- |
+| tokaLand | 改名時連動領地、地圖圖層 |
+| tokaPortal | 改名時連動住家與傳送點 |
+| tokaRegions | 地圖的區域圖層 |
+| tokaTerrain | 地圖的道路與高度資料 |
+
+jar 內已包含，不需另外安裝：tokaStorage（GPL-3.0）、tokaI18n（GPL-3.0）、Gson（Apache-2.0）、SnakeYAML（Apache-2.0）、SQLite JDBC（Apache-2.0）、SLF4J（MIT）。
+
+Java 版本見 `pom.xml`。建置：`build.ps1`。
+
+## 授權
+
+以 [GNU General Public License v3.0](LICENSE) 授權。
+
+Copyright © zisunny104 與貢獻者。
