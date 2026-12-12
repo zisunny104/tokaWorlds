@@ -14,9 +14,12 @@ import java.util.Map;
  */
 final class MapLayers {
     private volatile Map<String, String> answers = Map.of();
+    private String lastRegions, lastClaims, lastOverlays;
 
     /** @param regions and claims as the plugins' mapLayerJson() answers them */
     void update(String regions, String claims, String overlays) {
+        // Parsing and writing everything again costs server time, and most gatherings bring nothing new.
+        if (regions.equals(lastRegions) && claims.equals(lastClaims) && overlays.equals(lastOverlays)) return;
         Map<String, JsonObject> worlds = new HashMap<>();
         for (JsonElement element : JsonParser.parseString(regions).getAsJsonArray()) {
             JsonObject row = element.getAsJsonObject();
@@ -33,6 +36,9 @@ final class MapLayers {
         Map<String, String> built = new HashMap<>();
         worlds.forEach((name, layers) -> built.put(name, layers.toString()));
         answers = built;
+        lastRegions = regions;
+        lastClaims = claims;
+        lastOverlays = overlays;
     }
 
     private static JsonObject of(Map<String, JsonObject> worlds, JsonObject row) {
