@@ -25,6 +25,10 @@
 | `clear`、`cancel` | `/world clear`、`/world cancel` | 清空自己的待辦／工作開始前取消排程 | `tokaWorlds.admin` |
 | `resend` | `/world resend [半徑]` | 重送周圍連接方塊，只影響自己的畫面；半徑 1–48，預設 16 | `tokaWorlds.admin` |
 | `return` | `/world return` | 回到維護前的位置 | 所有人 |
+| `reload` | `/world reload` | 重新讀取設定與語言 | `tokaWorlds.admin` |
+| `redraw` | `/world redraw [世界] [半徑]` | 重繪地圖圖塊 | `tokaWorlds.admin` |
+| `block` | `/world block <世界> <x> <y> <z> <方塊編號[:資料]>` | 放置單一方塊 | `tokaWorlds.admin` |
+| `web token` | `/world web token <create｜show｜revoke>` | 管理網頁地圖代碼 | `tokaWorlds.admin` |
 
 | 權限 | 說明 | 預設 |
 | --- | --- | --- |
