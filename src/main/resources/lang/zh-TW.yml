@@ -721,3 +721,7 @@ web:
   redrawing: "正在重新繪製目前的地圖範圍"
   tooSoon: "剛更新過，請稍後再試"
   sent: "已送出 {0} 個區塊。請在伺服器用 /world proposals 審核。"
+registration:
+  world:
+    description: "世界掛載與批次更名管理"
+    usage: "/world help 查看說明"

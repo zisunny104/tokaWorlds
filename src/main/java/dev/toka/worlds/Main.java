@@ -67,6 +67,7 @@ public final class Main extends PluginBase implements Listener {
     @Override public void onEnable() {
         saveDefaultConfig();
         messages=new Messages(getClass().getClassLoader(),getDataFolder().toPath(),getConfig().getString("language","zh-TW"),line->getLogger().warning(line));
+        registerCommand("world", "tokaWorlds.use", messages.text("registration.world.description"), messages.text("registration.world.usage"), "worlds");
         try {
             paths=new WorldPaths(Path.of(getServer().getDataPath(),"worlds"),messages);
             suggestWorldCommands();
@@ -135,7 +136,7 @@ public final class Main extends PluginBase implements Listener {
         out.put("restore", new CommandParameter[]{word("restore"), CommandParameter.newType("backup_id", true, CommandParamType.STRING)});
         out.put("web", new CommandParameter[]{word("web"), anyWorld, radius});
         out.put("web-check", new CommandParameter[]{word("web"), word("check")});
-        out.put("web-token", new CommandParameter[]{word("web"), word("token"), CommandParameter.newEnum("action", new String[]{"create", "show", "revoke"}), CommandParameter.newType("last_four", true, CommandParamType.STRING)});
+        out.put("web-token", new CommandParameter[]{word("web"), word("token"), CommandParameter.newEnum("action", unique(new String[]{"create", "show", "revoke"})), CommandParameter.newType("last_four", true, CommandParamType.STRING)});
         out.put("redraw", new CommandParameter[]{word("redraw"), anyWorld, CommandParameter.newType("radius_chunks", true, CommandParamType.INT)});
         out.put("redraw-area", new CommandParameter[]{word("redraw"), word("area"), world, CommandParameter.newType("x1", CommandParamType.INT), CommandParameter.newType("z1", CommandParamType.INT), CommandParameter.newType("x2", CommandParamType.INT), CommandParameter.newType("z2", CommandParamType.INT)});
         CommandParameter number = CommandParameter.newType("number", CommandParamType.INT);
@@ -167,15 +168,15 @@ public final class Main extends PluginBase implements Listener {
         if(registered==null)return;
         // Built aside and swapped in whole: the network thread encodes the command list at any moment, and a half-built map would leave enum references dangling.
         var rebuiltParams = new java.util.HashMap<String, cn.nukkit.command.data.CommandParameter[]>();
-        CommandParameter action=CommandParameter.newEnum("action",new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block","maintain","mark","unmark","marks","regen","restore","web","redraw","proposals","approve","reject","point"});
+        CommandParameter action=CommandParameter.newEnum("action",unique(new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block","maintain","mark","unmark","marks","regen","restore","web","redraw","proposals","approve","reject","point"}));
         rebuiltParams.put("action",new CommandParameter[]{action});
         CommandParameter world=names.length==0?CommandParameter.newType("world",CommandParamType.STRING):CommandParameter.newEnum("world",new cn.nukkit.command.data.CommandEnum("Worlds",names));
-        rebuiltParams.put("mount",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"mount"}),world});
-        rebuiltParams.put("unmount",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"unmount"}),world});
-        rebuiltParams.put("rename",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"rename"}),world,CommandParameter.newType("new_name",CommandParamType.STRING),CommandParameter.newEnum("link_mode",true,new cn.nukkit.command.data.CommandEnum("LinkMode",new String[]{"--link","--no-link"}))});
-        rebuiltParams.put("confirm",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"confirm"}),CommandParameter.newType("delay_seconds",true,CommandParamType.INT)});
-        rebuiltParams.put("resend",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"resend"}),CommandParameter.newType("radius",true,CommandParamType.INT)});
-        rebuiltParams.put("block",new CommandParameter[]{CommandParameter.newEnum("action",new String[]{"block"}),world,CommandParameter.newType("x",CommandParamType.INT),CommandParameter.newType("y",CommandParamType.INT),CommandParameter.newType("z",CommandParamType.INT),CommandParameter.newType("block",CommandParamType.STRING)});
+        rebuiltParams.put("mount",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"mount"})),world});
+        rebuiltParams.put("unmount",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"unmount"})),world});
+        rebuiltParams.put("rename",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"rename"})),world,CommandParameter.newType("new_name",CommandParamType.STRING),CommandParameter.newEnum("link_mode",true,new cn.nukkit.command.data.CommandEnum("LinkMode",new String[]{"--link","--no-link"}))});
+        rebuiltParams.put("confirm",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"confirm"})),CommandParameter.newType("delay_seconds",true,CommandParamType.INT)});
+        rebuiltParams.put("resend",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"resend"})),CommandParameter.newType("radius",true,CommandParamType.INT)});
+        rebuiltParams.put("block",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"block"})),world,CommandParameter.newType("x",CommandParamType.INT),CommandParameter.newType("y",CommandParamType.INT),CommandParameter.newType("z",CommandParamType.INT),CommandParameter.newType("block",CommandParamType.STRING)});
         for(String word:List.of("plan","check","clear","cancel","list","return","reload"))
             rebuiltParams.put(word,new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("Worlds"+Character.toUpperCase(word.charAt(0))+word.substring(1),word))});
         rebuiltParams.put("help",new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("WorldsHelp","help")),CommandParameter.newType("page",true,CommandParamType.INT)});
@@ -763,4 +764,20 @@ public final class Main extends PluginBase implements Listener {
         getServer().getScheduler().scheduleDelayedTask(this,this::refreshIfChanged,1);
     }
     @EventHandler public void quit(PlayerQuitEvent event){stopResend(event.getPlayer().getUniqueId());forms.remove(event.getPlayer().getUniqueId());queries.remove(event.getPlayer().getUniqueId());Boolean was=frozen.remove(event.getPlayer().getUniqueId());if(was!=null)event.getPlayer().setImmobile(was);}
+
+    /** Commands are registered here, not in plugin.yml, so that their texts come from the language files. */
+    private void registerCommand(String name, String permission, String description, String usage, String... aliases) {
+        if (getCommand(name) != null) return;
+        var command = new cn.nukkit.command.PluginCommand<>(name, this);
+        command.setDescription(description);
+        command.setUsage(usage);
+        if (permission != null) command.setPermission(permission);
+        if (aliases.length > 0) command.setAliases(aliases);
+        getServer().getCommandMap().register(getDescription().getName(), command);
+    }
+
+    /** The client merges enums by name, so the name is made from the values. */
+    private static cn.nukkit.command.data.CommandEnum unique(String... values) {
+        return new cn.nukkit.command.data.CommandEnum("toka_" + String.join("_", values), values);
+    }
 }

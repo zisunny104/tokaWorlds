@@ -600,3 +600,7 @@ web:
   redrawing: "Redrawing this map area"
   tooSoon: "Just updated; try again later"
   sent: "{0} chunks sent. Review them on the server with /world proposals."
+registration:
+  world:
+    description: "World mounting and batch renaming"
+    usage: "/world help for help"
