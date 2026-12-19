@@ -43,7 +43,7 @@ help:
     - "§e/world web [世界] [半徑] §7- §b取得網頁地圖連結"
     - "§e/world redraw [世界] [半徑] §7- §b重繪地圖圖塊並覆蓋舊圖（不清除；不填半徑＝整個世界）"
     - "§e/world redraw area <世界> <x1> <z1> <x2> <z2> §7- §b重繪指定範圍的地圖（方塊座標），排隊處理"
-    - "§e/world point list|add|tp|set|note|remove §7- §b規劃用定位點（網頁編輯模式也可標記）"
+    - "§e/world point list|add|teleport|set|note|remove §7- §b規劃用定位點（網頁編輯模式也可標記）"
     - "§e/world proposals §7- §b查看網頁提案；approve <編號> 同意並刪除，reject <編號> 退回"
     - "§e/world restore [備份編號] §7- §b列出備份，或還原區塊與領地"
     - "§b其他："

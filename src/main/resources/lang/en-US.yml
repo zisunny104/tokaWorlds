@@ -32,7 +32,7 @@ help:
     - "§e/world web [world] [radius] §7- §bGet a web map link"
     - "§e/world redraw [world] [radius] §7- §bRedraw map tiles over the old ones without wiping (no radius = whole world)"
     - "§e/world redraw area <world> <x1> <z1> <x2> <z2> §7- §bRedraw the map of a rectangle (block coordinates), queued"
-    - "§e/world point list|add|tp|set|note|remove §7- §bPlanning points (also marked on the web map)"
+    - "§e/world point list|add|teleport|set|note|remove §7- §bPlanning points (also marked on the web map)"
     - "§e/world proposals §7- §bList web proposals; approve <id> accepts and deletes, reject <id> declines"
     - "§e/world restore [backup id] §7- §bList backups, or restore chunks and claims"
     - "§bOther:"
