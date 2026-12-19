@@ -553,7 +553,9 @@ public final class Main extends PluginBase implements Listener {
         ICON_CLOSE="textures/ui/cancel",ICON_PAGE="textures/items/arrow";
     /** Shows a window and remembers what to do with its answer; the answer is dropped when the player answers another window. */
     private void open(Player player,cn.nukkit.form.window.FormWindow window,java.util.function.Consumer<PlayerFormRespondedEvent> handler) {
-        forms.put(player.getUniqueId(),new Pending(player.showFormWindow(window),handler));
+        int id = player.showFormWindow(window);
+        if (id < 0) return;
+        forms.put(player.getUniqueId(), new Pending(id, handler));
     }
     private ElementButton button(String text,String icon) {
         return icon==null||!getConfig().getBoolean("window-icons",true)?new ElementButton(text):new ElementButton(text,new ElementButtonImageData(ElementButtonImageData.IMAGE_DATA_TYPE_PATH,icon));
