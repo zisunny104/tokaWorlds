@@ -120,3 +120,6 @@ Java 版本見 `pom.xml`。建置：`build.ps1`。
 Copyright © zisunny104 與貢獻者。
 
 [授權沿革與致謝](ACKNOWLEDGMENTS.md)
+
+
+指令補齊只列標準寫法，既有的同義簡寫仍可手動輸入；大量名稱可繼續輸入以縮小清單，實際顯示行數由客戶端決定。

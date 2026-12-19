@@ -43,7 +43,7 @@ help:
 
 msg:
   point:
-    web: "§aPoint §e#${0}§a added from the web (${1}, ${2}); §e/world point tp ${0}§a to adjust it."
+    web: "§aPoint §e#${0}§a added from the web (${1}, ${2}); §e/world point teleport ${0}§a to adjust it."
     none: "§7No points yet."
     line: "§e#${0} §7${1} §f${2}, ${3}, ${4} §7${5} §f${6}"
     exact: "exact"

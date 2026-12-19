@@ -1361,7 +1361,7 @@ final class WebMap implements Listener {
         var p = points.get(Integer.parseInt(args[2]));
         if (p == null) throw new IllegalArgumentException(t("err.point.unknown", args[2]));
         switch (action) {
-            case "tp" -> teleport(player(sender), p);
+            case "teleport", "tp" -> teleport(player(sender), p);
             case "set" -> {
                 Player player = player(sender);
                 var moved = new Points.Point(p.id(), player.getLevel().getFolderName(), player.getFloorX(), player.getFloorY(),

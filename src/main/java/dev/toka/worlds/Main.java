@@ -142,7 +142,7 @@ public final class Main extends PluginBase implements Listener {
         CommandParameter number = CommandParameter.newType("number", CommandParamType.INT);
         out.put("point-list", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", true, new cn.nukkit.command.data.CommandEnum("WorldPointList", "list"))});
         out.put("point-add", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", new cn.nukkit.command.data.CommandEnum("WorldPointAdd", "add")), CommandParameter.newType("note", true, CommandParamType.RAWTEXT)});
-        out.put("point-one", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", new cn.nukkit.command.data.CommandEnum("WorldPointOne", "tp", "set", "remove")), number});
+        out.put("point-one", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", new cn.nukkit.command.data.CommandEnum("WorldPointOne", "teleport", "set", "remove")), number});
         out.put("point-note", new CommandParameter[]{word("point"), CommandParameter.newEnum("step", new cn.nukkit.command.data.CommandEnum("WorldPointNote", "note")), number, CommandParameter.newType("note", CommandParamType.RAWTEXT)});
         out.put("proposals", new CommandParameter[]{word("proposals")});
         out.put("approve", new CommandParameter[]{word("approve"), CommandParameter.newType("id", true, CommandParamType.INT), force});
