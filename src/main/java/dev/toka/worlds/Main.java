@@ -168,7 +168,7 @@ public final class Main extends PluginBase implements Listener {
         if(registered==null)return;
         // Built aside and swapped in whole: the network thread encodes the command list at any moment, and a half-built map would leave enum references dangling.
         var rebuiltParams = new java.util.HashMap<String, cn.nukkit.command.data.CommandParameter[]>();
-        CommandParameter action=CommandParameter.newEnum("action",unique(new String[]{"help","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block","maintain","mark","unmark","marks","regen","restore","web","redraw","proposals","approve","reject","point"}));
+        CommandParameter action=CommandParameter.newEnum("action",unique(new String[]{"help","admin","return","cancel","list","mount","unmount","rename","plan","clear","check","confirm","resend","reload","biome","palette","block","maintain","mark","unmark","marks","regen","restore","web","redraw","proposals","approve","reject","point"}));
         rebuiltParams.put("action",new CommandParameter[]{action});
         CommandParameter world=names.length==0?CommandParameter.newType("world",CommandParamType.STRING):CommandParameter.newEnum("world",new cn.nukkit.command.data.CommandEnum("Worlds",names));
         rebuiltParams.put("mount",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"mount"})),world});
@@ -177,7 +177,7 @@ public final class Main extends PluginBase implements Listener {
         rebuiltParams.put("confirm",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"confirm"})),CommandParameter.newType("delay_seconds",true,CommandParamType.INT)});
         rebuiltParams.put("resend",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"resend"})),CommandParameter.newType("radius",true,CommandParamType.INT)});
         rebuiltParams.put("block",new CommandParameter[]{CommandParameter.newEnum("action",unique(new String[]{"block"})),world,CommandParameter.newType("x",CommandParamType.INT),CommandParameter.newType("y",CommandParamType.INT),CommandParameter.newType("z",CommandParamType.INT),CommandParameter.newType("block",CommandParamType.STRING)});
-        for(String word:List.of("plan","check","clear","cancel","list","return","reload"))
+        for(String word:List.of("admin","plan","check","clear","cancel","list","return","reload"))
             rebuiltParams.put(word,new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("Worlds"+Character.toUpperCase(word.charAt(0))+word.substring(1),word))});
         rebuiltParams.put("help",new CommandParameter[]{CommandParameter.newEnum("action",new cn.nukkit.command.data.CommandEnum("WorldsHelp","help")),CommandParameter.newType("page",true,CommandParamType.INT)});
         regenParameters(rebuiltParams, names);
@@ -461,13 +461,22 @@ public final class Main extends PluginBase implements Listener {
     @EventHandler public void join(PlayerJoinEvent event){getServer().getScheduler().scheduleDelayedTask(this,()->{if(event.getPlayer().isOnline()&&!busy)returnPlayer(event.getPlayer());},20);}
     @Override public void onDisable(){if(web!=null)web.stop();if(regen!=null)regen.stop();if(biome!=null)biome.stop();if(palette!=null)palette.stop();if(scheduled!=null)scheduled.cancel();forms.clear();queries.clear();resends.values().forEach(cn.nukkit.scheduler.TaskHandler::cancel);resends.clear();releasePlayers();maintenance.clear();busy=false;if(store!=null)try{store.close();}catch(Exception error){getLogger().error(t("log.closeFailed"),error);}storageHealthy=false;}
     @Override public boolean onCommand(CommandSender sender,Command command,String label,String[] args) {
+        if (args.length == 0) {
+            sender.sendMessage(t("entry.description"));
+            sender.sendMessage(t("entry.help"));
+            if (sender instanceof cn.nukkit.Player && (sender.hasPermission(ADMIN))) sender.sendMessage(t("entry.admin"));
+            return true;
+        }
         String sub=args.length==0?(sender instanceof Player?"menu":"help"):args[0].toLowerCase(Locale.ROOT);
         if(sub.equals("return")&&sender instanceof Player player){if(!busy)returnPlayer(player);return true;}
         if(sub.equals("help")){sendHelp(sender,args.length>1?args[1]:null);return true;}
         if(!sender.hasPermission(ADMIN)){sender.sendMessage(t("err.noPermission"));return true;}
         try {
             switch(sub) {
-                case "menu" -> showMenu((Player)sender,0);
+                case "admin", "menu" -> {
+                    if(args.length!=1){sender.sendMessage(t("entry.help"));return true;}
+                    if(sender instanceof Player player)showMenu(player,0);else sender.sendMessage(t("err.playerOnly"));
+                }
                 case "cancel" -> {cancelSchedule(sender);sender.sendMessage(t("msg.cancelled"));}
                 case "list" -> {refreshIfChanged();for(String name:paths.names()){Level level=getServer().getLevelByName(name);sender.sendMessage(level==null?t("msg.list.unmounted",name):t("msg.list.mounted",name,level.getPlayers().size()));}}
                 case "mount","unmount" -> {if(args.length!=2)throw new IllegalArgumentException(t("err.usage.mount",sub));addOperation(sender,new Operation(sub,args[1],"",false));sender.sendMessage(t("msg.added"));}

@@ -604,3 +604,10 @@ registration:
   world:
     description: "World mounting and batch renaming"
     usage: "/world help for help"
+
+
+entry:
+  description: 'World management, batch renaming, linked data and legacy item conversion.'
+  help: '/world help View commands'
+  playerOnly: 'This command is only available in game.'
+  admin: '/world admin Open administration'
