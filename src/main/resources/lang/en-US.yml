@@ -7,11 +7,11 @@ cmd:
     usage:
       - "§e/world list §7| §e/world mount §aA §7| §e/world unmount §aA §7| §e/world rename §aA B §7[--link|--no-link]"
       - "§e/world plan §7| §e/world check §7| §e/world confirm §7[seconds] | §e/world clear §7| §e/world cancel §7| §e/world resend §7[radius] | §e/world reload"
-      - "§bFull help: §e/world help §7[page]§b; in game, §e/world §bopens the management window."
+      - "§bFull help: §e/world help §7[page]§b; in game, §e/world admin §bopens the management window."
 
 help:
   worlds:
-    - "§e/world §bOpen the management window (console shows help)"
+    - "§e/world admin §bOpen the management window"
     - "§e/world list §bList worlds, mount state and player counts"
     - "§e/world mount <world> §bAdd to the plan: mount"
     - "§e/world unmount <world> §bAdd to the plan: unmount (the map is not deleted)"

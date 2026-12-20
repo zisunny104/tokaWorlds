@@ -22,7 +22,7 @@ cmd:
 help:
   # /world help [頁]：第 1 頁是最常用的，之後每頁以一行說明主題。標題由 msg.helpTitle 產生
   worlds:
-    - "§e/world admin §b開啟管理視窗（主控台顯示說明）"
+    - "§e/world admin §b開啟管理視窗"
     - "§e/world list §b列出世界、掛載狀態與玩家數"
     - "§e/world mount <世界> §b加入待辦：掛載"
     - "§e/world unmount <世界> §b加入待辦：卸載（不刪除地圖）"
