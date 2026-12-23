@@ -33,7 +33,7 @@ label{display:block;font-size:13px;color:#ffff55}
 .code{display:flex;gap:6px}
 .code input{text-transform:uppercase}
 .code button{flex:none;padding:4px 10px 6px}
-aside{position:fixed;z-index:1;top:12px;right:12px;width:264px;max-height:calc(100dvh - 90px);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:2px solid #000;box-shadow:inset 2px 2px 0 #ffffff26,6px 6px 0 #00000055}
+aside{position:fixed;z-index:1;top:12px;right:12px;width:332px;max-height:calc(100dvh - 90px);padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto;background:var(--panel);color:var(--panel-ink);border:2px solid #000;box-shadow:inset 2px 2px 0 #ffffff26,6px 6px 0 #00000055}
 aside.closed>:not(#fold){display:none}
 aside.closed{width:auto}
 section{background:#ffffff12;color:#fff;text-shadow:2px 2px 0 var(--shade);padding:8px 10px;border:2px solid;border-color:#000 #ffffff2e #ffffff2e #000}
@@ -68,7 +68,7 @@ li.sub{padding-left:18px;font-size:13px}
 #ramp .names span{position:absolute;left:0;line-height:1.4}
 #message{margin:0;font-size:13px}
 #message:empty{display:none}
-#detail{top:72px;left:12px;width:264px;max-width:calc(100% - 24px);max-height:45dvh;overflow:auto;padding:8px 12px;text-shadow:2px 2px 0 var(--shade)}
+#detail{top:72px;left:12px;width:332px;max-width:calc(100% - 24px);max-height:45dvh;overflow:auto;padding:8px 12px;text-shadow:2px 2px 0 var(--shade)}
 #detail h2{font-size:14px;margin:6px 0 2px;color:#ffff55}
 #detail p{margin:0;font-size:13px}
 #detail button{float:right;min-width:32px;padding:0 8px 4px}
@@ -94,7 +94,7 @@ li.sub{padding-left:18px;font-size:13px}
 #rinfo,#raxis{color:#ddd}
 #rhint{color:#ffff55}
 body.roading .tools .pick:not(#road){display:none}
-body.roading header{display:none}
+body.roading header>:not(#connection){display:none}
 @media (max-width:720px){
   .roadbar{bottom:70px}
   aside{top:auto;bottom:144px;left:12px;right:12px;width:auto;max-height:32dvh}
@@ -107,15 +107,48 @@ body.roading header{display:none}
   .tools{flex-wrap:wrap;justify-content:center;width:max-content}
   .tools button{padding:6px 7px 8px;min-width:34px}
 }
+#connection{color:#ffce75;font-size:13px}
+#connection[data-state=connected]{color:#92ecad}
+#connection[data-state=offline],#connection[data-state=expired]{color:#ffa49b}
+header{max-width:calc(100% - 376px);flex-wrap:wrap;overflow-wrap:anywhere;gap:4px 10px}
+#layers .layerTools,#draft .layerTools{display:flex;align-items:center;gap:6px;margin:6px 0;flex-wrap:wrap}
+.layerTools>*{flex:1;min-width:0}
+#layerSearch{flex:1.6}
+.layerTools button{font-size:13px;padding:7px 3px}
+#layers summary,.layer{min-height:34px;overflow-wrap:anywhere}
+#layers li label{flex:1;min-width:0}
+#layers input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:#a1db74}
+#layers i{flex:none;width:13px;height:13px}
+#layers input[type=range]{width:72px;padding:0;box-shadow:none;accent-color:#a1db74;cursor:pointer}
+#layers small{margin-left:auto;font-weight:normal;color:#c1cfdd}
+#layers h2{display:flex;align-items:center}
+#layers summary:after{content:'+'}
+#layers details[open] summary:after{content:'−'}
+#layers .layer:hover,#layers summary:hover{background:#ffffff14}
+#layers input:focus-visible,#layers summary:focus-visible{outline:2px solid #bcf4ff}
+@media(max-width:720px){
+  header{max-width:calc(100% - 24px)}
+  aside:not(.closed){bottom:0;left:0;right:0;max-height:52dvh;padding:10px 14px max(14px,env(safe-area-inset-bottom));z-index:2;background:#161d24f7}
+  aside:not(.closed){background:#1a2026;scroll-padding-top:54px}
+  aside:not(.closed) #fold{position:sticky;top:-10px;z-index:2;align-self:stretch;width:100%;height:44px;background:#34414b}
+  aside:not(.closed) #fold svg{transform:rotate(90deg)}
+  aside:not(.closed) section{flex:none}
+  body:has(aside:not(.closed)) .tools{visibility:hidden}
+  body:has(aside:not(.closed)) #ramp{bottom:53dvh;max-height:33dvh}
+  #layers summary,#layers label,.layerTools button{min-height:44px}
+  #layers input[type=checkbox]{width:22px;height:22px}
+  #layers input[type=range]{width:84px}
+}
 </style>
 </head>
 <body>
 <header class="float">
   <h1 id="title" data-t="title"></h1>
+  <span id="connection" role="status"></span>
   <span id="status" data-t="loading"></span>
 </header>
 <section class="float roadbar" id="roadbar" hidden>
-  <div class="row"><b id="rid"></b><span id="rinfo"></span><span id="raxis"></span><span id="rhint"></span></div>
+  <div class="row"><button id="draftNotice" hidden data-t="draftReview"></button><b id="rid"></b><span id="rinfo"></span><span id="raxis"></span><span id="rhint"></span></div>
   <div class="row">
     <button id="rAdd" data-t="roadAdd"></button><span id="rKind" class="row" hidden><button id="rGeneral" data-t="roadGeneral"></button><button id="rArterial" data-t="roadArterial"></button></span>
     <button id="r-a">A</button><button id="r-b">B</button><button id="r-mid" data-t="roadWhole"></button>
@@ -179,8 +212,18 @@ body.roading header{display:none}
     <h2 data-t="picked"></h2>
     <div class="big" id="count">0</div>
   </section>
+  <section id="draft" hidden>
+    <h2><span data-t="draftReady"></span> <small id="draftCount"></small></h2>
+    <select id="draftList" data-a="draftReview"></select>
+    <div class="layerTools"><button id="draftApply" data-t="draftApply"></button><button id="draftCopy" data-t="draftCopy"></button><button id="draftDrop" data-t="draftDrop"></button></div>
+    <p id="draftMessage" role="status"></p>
+  </section>
   <section id="layers">
-    <h2 data-t="layers"></h2>
+    <h2><span data-t="layers"></span> <small id="layerCount"></small></h2>
+    <div class="layerTools"><input type="search" id="layerSearch" data-a="searchLayers"><select id="layerFilter" data-a="layers"><option value="all" data-t="anyLayer"></option><option value="on" data-t="enabledLayers"></option><option value="off" data-t="disabledLayers"></option></select></div>
+    <div class="layerTools"><button id="showAll" data-t="showAll"></button><button id="hideAll" data-t="hideAll"></button><button id="resetLayers" data-t="resetLayers"></button></div>
+    <div class="layerTools"><label class="layer"><input id="labels" type="checkbox" checked><span data-t="layerLabels"></span></label><label class="layer"><input id="grid" type="checkbox" checked><span data-t="chunkGrid"></span></label></div>
+    <p id="noLayers" hidden data-t="noLayers"></p>
     <details class="group" data-g="terrain" open><summary><input type="checkbox" class="gall"><span data-t="groupTerrain"></span></summary><ul id="g-terrain">
       <li id="heights-row" hidden><label class="layer"><input type="checkbox" id="show-heights"><i style="border-color:#ff9955"></i><span data-t="heights"></span></label></li>
       <li class="sub" id="h-thin-row" hidden><label class="layer"><input type="checkbox" id="h-thin" checked><span data-t="contourThin"></span></label></li>
@@ -217,7 +260,7 @@ body.roading header{display:none}
 <script>
 /* the server puts the texts of its language here */
 const TEXT = /*TEXT*/{};
-const text = (key, value) => (TEXT[key] ?? key).replaceAll('{0}', value);
+const text = (key,...values) => (TEXT[key] ?? key).replace(/\{(\d+)\}/g, (match,n)=>values[n] ?? match);
 document.querySelectorAll('[data-t]').forEach(e => e.textContent = text(e.dataset.t));
 document.querySelectorAll('[data-a]').forEach(e => { e.setAttribute('aria-label', text(e.dataset.a)); if (e.id === 'fold') e.title = text(e.dataset.a); });
 document.title = text('title');
@@ -251,51 +294,118 @@ const outlines = new Map();
 /* numbered anchor points of the world of the code */
 let anchors = [], anchorsAt = 0, pointing = false, tap = null;
 
-function api(path, options = {}) {
-  return fetch(path, {...options, headers: key ? {'X-Key': key, 'X-World': world} : {}}).then(r => {
-    if (!r.ok) throw Object.assign(new Error(text(r.status === 403 ? (key ? 'badCode' : 'expired') : 'refused')), {status: r.status});
+let generation = 0, infoRequest = 0, retryTimer, retryStep = 0, pollTimer, reconnecting = false;
+let disconnected = false, blockedUntil = 0, redrawPending = false, codeRejected = false;
+const delays = [2,5,10,15,30];
+function connection(id) {
+  $('connection').textContent = text(id);
+  $('connection').dataset.state = id;
+}
+function retry(status) {
+  clearTimeout(pollTimer); clearTimeout(redrawTimer);
+  if (!disconnected) {
+    disconnected = true;
+    clearTimeout(nudged); snapshot();
+    if (chosen) chosen.dirty = false;
+    showDrafts(); later();
+  }
+  connection(navigator.onLine ? 'retrying' : 'offline');
+  if (status === 429) blockedUntil = Date.now() + 60000;
+  if (retryTimer || document.hidden || !navigator.onLine) return;
+  const delay = Math.max(blockedUntil-Date.now(), delays[Math.min(retryStep++,4)]*1000);
+  retryTimer = setTimeout(() => { retryTimer = null; resume(); }, delay);
+}
+async function resume() {
+  if (document.hidden || reconnecting || !navigator.onLine) return;
+  clearTimeout(retryTimer); retryTimer = null;
+  if (Date.now() < blockedUntil) return retry();
+  reconnecting = true;
+  try { await load(!info); } finally { reconnecting = false; }
+}
+function connected() {
+  clearTimeout(retryTimer); retryTimer = null;
+  disconnected = false; retryStep = blockedUntil = 0;
+  connection(codeRejected ? 'expired' : 'connected');
+}
+async function api(path, options = {}, requested = world) {
+  const session = generation, requestedWorld = world;
+  const read = !options.method || options.method === 'GET';
+  if (disconnected && path !== '/api/info') throw new Error(text('offline'));
+  try {
+    const r = await fetch(path, {...options, signal: AbortSignal.timeout(read ? 15000 : 30000),
+      headers: key ? {'X-Key': key, 'X-World': requested} : {}});
+    if (session !== generation || (!read && requestedWorld !== world)) throw new DOMException('Session changed','AbortError');
+    if (!r.ok) throw Object.assign(new Error(text(r.status === 403 ? (key ? 'badCode' : 'expired') : 'refused')), {status:r.status});
     return r;
-  });
+  } catch (error) {
+    if (session === generation && error.name !== 'AbortError' && (!error.status || error.status >= 500 || error.status === 429 ||
+        (read && key && error.status === 403 && path !== '/api/info'))) retry(error.status);
+    throw error;
+  }
 }
 
 /** Whether chunks of the world on screen can be picked. */
 const picking = () => !!info && (info.admin || info.world === world);
 
 async function load(first) {
+  clearTimeout(pollTimer);
+  const request = ++infoRequest;
+  const previous = info;
   try {
-    info = await (await api('/api/info')).json();
-  } catch (error) {
-    if (key) {
-      /* the server refused it: not kept any longer */
-      if (error.status === 403) forgetCode();
-      key = '';
-      $('message').textContent = error.message;
-      return load(first);
+    const data = await (await api('/api/info')).json();
+    if (request !== infoRequest) return;
+    if (!data.worlds || !Object.keys(data.worlds).length) return retry();
+    const view = remembered('map-view',null);
+    if (first && data.admin && view?.world && view.world!==data.world && Object.hasOwn(data.worlds,view.world)) {
+      const selected=await (await api('/api/info',{},view.world)).json();
+      if (request!==infoRequest) return;
+      Object.assign(data,selected);
     }
-    info = null;
-    $('status').textContent = text('readonly');
-    $('message').textContent ||= text('code');
+    info = data;
+  } catch (error) {
+    if (request !== infoRequest) return;
+    if (error.status !== 403) return retry(error.status);
+    const refused = !!key;
+    if (refused) { codeRejected=true; forgetCode(); }
+    resetSession();
+    key = $('code').value = '';
+    clearTimeout(retryTimer); retryTimer = null; disconnected = false;
+    connection(codeRejected ? 'expired' : 'readonly');
+    $('message').textContent = text(codeRejected ? 'badCode' : 'code');
     $('editor').open = true;
+    if (refused) return load(false);
     return;
+  }
+  connected();
+  if (previous) {
+    outlines.forEach(o => o.at = 0);
+    rosterAt = anchorsAt = 0;
+    regions.forEach(r => { r.retry = 0; expire(r); });
+    heightPics.forEach(h => h.at = 0);
   }
   /* a code that worked stays on this device only, in the browser's own storage; it is sent as a header, never in an address */
   if (key) remember('map-code', key);
   $('forgetRow').hidden = !key;
   const names = Object.keys(info.worlds);
   $('world').replaceChildren(...names.map(n => new Option(n, n)));
-  if (first && info.world) {
-    go(info.world, info.center);
-    // Back where the map was, at the zoom it was; the code's own centre only when nothing is remembered.
-    const view = remembered('map-view', null);
-    if (view && view.world === world && LEVELS.includes(view.scale)) { cx = view.cx; cz = view.cz; scale = view.scale; later(); }
-  }
-  else go(names.includes(world) ? world : names[0], names.includes(world) ? null : info.worlds[names[0]]);
-  if (info.drawing) setTimeout(poll, 2000);
+  const view = remembered('map-view', null);
+  const name = !first && names.includes(world) ? world :
+    (info.world && !info.admin ? info.world : names.includes(view?.world) ? view.world : info.world || names[0]);
+  const restore = first && view?.world === name && LEVELS.includes(view.scale) && Number.isFinite(view.cx) && Number.isFinite(view.cz);
+  if (restore) { cx = view.cx; cz = view.cz; scale = view.scale; }
+  go(name, restore || !first && name === world ? null : name === info.world ? info.center : info.worlds[name]);
+  if (info.drawing) pollTimer = setTimeout(poll, 2000);
+  if (redrawPending) watchRedraw(0);
 }
 
 /** Shows a world, centred on a chunk when one is given. */
 function go(name, chunk) {
-  if (name !== world) { world = name; picked.clear(); $('detail').hidden = true; loadRanges(); }
+  if (name !== world) {
+    snapshot(); clearTimeout(nudged);
+    chosen=grab=plan=placing=null; area=areaFrom=null; boxing=false;
+    if (roadMode) enter('move');
+    world = name; picked.clear(); history.length = redo.length = 0;
+    anchors = []; anchorsAt = 0; restoreLayers(); $('detail').hidden = true; loadRanges(); }
   if (chunk) { cx = chunk[0] * 16 + 8; cz = chunk[1] * 16 + 8; lastMove = Date.now(); }
   $('world').value = world;
   state();
@@ -303,7 +413,9 @@ function go(name, chunk) {
 }
 
 function state() {
+  groups(); showDrafts();
   const on = picking();
+  if (roadMode && !(on && info.edit)) { clearTimeout(nudged); chosen=grab=plan=null; enter('move'); }
   document.querySelectorAll('.pick').forEach(e => e.hidden = !on);
   $('road').hidden = !(on && info.edit);
   $('refresh').textContent = text(info?.admin ? 'refreshView' : 'refresh');
@@ -315,14 +427,19 @@ function state() {
 
 /** Waits for the area of a code to be drawn, then fetches the map again. */
 async function poll() {
+  clearTimeout(pollTimer);
+  const request = ++infoRequest;
   try {
-    info = await (await api('/api/info')).json();
+    const data = await (await api('/api/info')).json();
+    if (request !== infoRequest) return;
+    if (!data.worlds || !Object.hasOwn(data.worlds,world)) return load(false);
+    info = data;
   } catch (error) {
-    $('message').textContent = error.message;
+    if (request === infoRequest) retry(error.status);
     return;
   }
   state();
-  if (info.drawing) return setTimeout(poll, 2000);
+  if (info.drawing) { pollTimer = setTimeout(poll, 2000); return; }
   regions.forEach(expire);
   draw();
 }
@@ -330,6 +447,7 @@ async function poll() {
 /* how many region requests may start now, and until when none may after the server said too many */
 let allowance = BURST, filled = Date.now(), held = 0, woken = false;
 function mayFetch() {
+  if (disconnected || !info) return false;
   const now = Date.now();
   allowance = Math.min(BURST, allowance + (now - filled) * PER_SECOND / 1000);
   filled = now;
@@ -385,6 +503,7 @@ async function fetchHeights(h, of, rx, rz) {
   } catch (error) {
     if (error.status === 429) held = Date.now() + BACK_OFF;
     h.at = Date.now() - FRESH + 5000;
+    if (!disconnected) setTimeout(later,5100);
   }
   h.busy = false;
   fetching--;
@@ -500,7 +619,7 @@ async function checkStale(items, of, lod) {
     if (error.status === 429) held = Date.now() + BACK_OFF;
     /* a server without this question: pictures are fetched again as before */
     else if (error.status === 400 || error.status === 404) { stampsOk = false; items.forEach(w => w.r.need = true); }
-    else items.forEach(w => w.r.retry = Date.now() + 5000);
+    else { items.forEach(w => w.r.retry = Date.now() + 5000); if (!disconnected) setTimeout(later,5100); }
   }
   fetching--;
   checking = false;
@@ -520,11 +639,11 @@ async function fetchBatch(items, of, lod) {
       const stamp = decoder.decode(bytes.subarray(at + 14, at + 14 + stampSize));
       at += 14 + stampSize;
       if (r) {
-        done.add(r);
         if (size > 0) read(r, await unzip(bytes.subarray(at, at + size)));
         /* no file can be a moment while the server swaps it: keep what is shown, ask again later */
         else if (!r.image) r.drawn.clear();
         r.empty = size < 0 && !r.image;
+        done.add(r);
         r.stamp = stamp;
         r.need = false;
         r.at = Date.now();
@@ -534,6 +653,7 @@ async function fetchBatch(items, of, lod) {
   } catch (error) {
     if (error.status === 429) held = Date.now() + BACK_OFF;
   }
+  if (done.size < byPlace.size && !disconnected) setTimeout(later, 5100);
   for (const r of byPlace.values()) {
     if (!done.has(r)) { r.need = true; r.retry = Date.now() + 5000; }
     r.busy = false;
@@ -661,9 +781,17 @@ function dragged() {
 function outline(name) {
   let o = outlines.get(name);
   if (!o) outlines.set(name, o = {at: 0, data: null});
-  if (Date.now() - o.at > FRESH) {
+  if (!disconnected && !o.pending && Date.now() - o.at > FRESH) {
     o.at = Date.now();
-    api(`/api/layers?world=${encodeURIComponent(name)}`).then(r => r.json()).then(data => { o.data = data; later(); }).catch(() => {});
+    o.pending = true;
+    api(`/api/layers?world=${encodeURIComponent(name)}`).then(r => r.json()).then(data => {
+      o.data = data;
+      if (world === name && outlines.get(name) === o) {
+        if (detailAt && !$('detail').hidden) details(...detailAt);
+        if (cursorAt) $('under').textContent = under(...cursorAt);
+        later();
+      }
+    }).catch(() => { o.at = 0; }).finally(() => { o.pending = false; });
   }
   return o.data;
 }
@@ -671,52 +799,123 @@ function outline(name) {
 const plain = name => (name ?? '').replace(/§./g, '');
 const tint = (kind, row) => kind === 'regions' && /^§[0-9a-f]$/.test(row.color) ? CODES[parseInt(row.color[1], 16)] : KINDS[kind];
 
-/* which drawings are switched off, remembered for this viewer */
-const hidden = new Set();
-try { for (const name of JSON.parse(localStorage.getItem('hidden-drawings')) ?? []) hidden.add(name); } catch (e) {}
-let listed = '', rowsFor = null;
-
-const GROUPS = ['terrain', 'road', 'rail', 'admin', 'other'];
-/** One switch for every drawing the world has, in the group the file names (anything else is "other"). */
+const layerStore = () => 'map-layers:'+world;
+const layerRows = () => [...document.querySelectorAll('#layers li:not(.sub)')];
+const GROUPS = ['terrain','road','rail','admin','other'];
+let listedData = null, listed = '', preferences = {}, detailAt = null, cursorAt = null;
+const drawingIds = new WeakMap();
+function drawingKey(d) {
+  if (!drawingIds.has(d)) drawingIds.set(d,JSON.stringify([d.group || 'other', d.name]));
+  return drawingIds.get(d);
+}
+const visibleDrawing = d => preferences[drawingKey(d)]?.on ?? (preferences.reset || !legacyHidden.has(d.name));
+const oldHidden = remembered('hidden-drawings', []);
+const legacyHidden = new Set(Array.isArray(oldHidden) ? oldHidden : []);
+const alpha = id => Math.max(.1,Math.min(1, Number(preferences[id]?.opacity || 100)/100)) || 1;
+function initRow(row, id, on) {
+  const box = row.querySelector('input');
+  row.dataset.key = id;
+  row.dataset.default = String(on);
+  box.checked = preferences[id]?.on ?? on;
+  const label = row.querySelector('span').textContent;
+  const slider = Object.assign(document.createElement('input'), {type:'range', min:10, max:100, step:5, value:alpha(id)*100});
+  slider.setAttribute('aria-label', label+' '+text('opacity'));
+  slider.oninput = () => {
+    preferences[id] = {...preferences[id], opacity:Number(slider.value)};
+    slider.title = slider.value+'%';
+    remember(layerStore(),preferences);
+    later();
+  };
+  slider.title = slider.value+'%';
+  row.append(slider);
+}
+function restoreLayers() {
+  listedData = null; listed = '';
+  preferences = remembered(layerStore(),{}) || {};
+  document.querySelectorAll('#layers li.drawing').forEach(r=>r.remove());
+  for (const row of layerRows()) {
+    row.querySelector('input[type=range]')?.remove();
+    const box = row.querySelector('input');
+    initRow(row, box.id, box.defaultChecked);
+  }
+  for (const id of ['h-thin','h-num','h-ramp','grid','labels']) $(id).checked = preferences[id]?.on ?? true;
+  $('layerSearch').value = ''; $('layerFilter').value = 'all';
+  detailAt = cursorAt = null;
+  $('under').textContent = '—';
+  groups();
+}
 function switches(list) {
-  const names = JSON.stringify(list.map(d => [d.name, d.color, d.group]));
+  const names = JSON.stringify(list.map(d => [d.name,d.color,d.group]));
   if (names === listed) return;
   listed = names;
   document.querySelectorAll('#layers li.drawing').forEach(row => row.remove());
+  const seen = new Set();
   for (const drawing of list) {
-    const box = Object.assign(document.createElement('input'), {type: 'checkbox', checked: !hidden.has(drawing.name)});
-    box.onchange = () => {
-      if (box.checked) hidden.delete(drawing.name); else hidden.add(drawing.name);
-      try { localStorage.setItem('hidden-drawings', JSON.stringify([...hidden])); } catch (e) {}
-      later();
-    };
+    const id = drawingKey(drawing);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const box = Object.assign(document.createElement('input'), {type:'checkbox'});
     const swatch = document.createElement('i');
     swatch.style.borderColor = drawing.color;
-    const label = Object.assign(document.createElement('label'), {className: 'layer'});
-    label.append(box, swatch, Object.assign(document.createElement('span'), {textContent: drawing.name}));
-    const row = Object.assign(document.createElement('li'), {className: 'drawing'});
+    const label = Object.assign(document.createElement('label'), {className:'layer'});
+    label.append(box,swatch,Object.assign(document.createElement('span'),{textContent:drawing.name}));
+    const row = Object.assign(document.createElement('li'),{className:'drawing'});
     row.append(label);
-    $('g-' + (GROUPS.includes(drawing.group) ? drawing.group : 'other')).append(row);
+    initRow(row,id,visibleDrawing(drawing));
+    $('g-'+(GROUPS.includes(drawing.group) ? drawing.group : 'other')).append(row);
   }
   groups();
 }
-/** Each group shows only while it has a visible row; its own box is on when every row is, and half on when some are. */
 function groups() {
+  const query = $('layerSearch').value.trim().toLocaleLowerCase(), filter = $('layerFilter').value;
+  let count=0, enabled=0, matches=0;
   for (const group of document.querySelectorAll('#layers .group')) {
-    const boxes = [...group.querySelectorAll('li:not([hidden]) input')], on = boxes.filter(box => box.checked).length, all = group.querySelector('.gall');
+    const title = group.querySelector('summary span').textContent;
+    const rows = [...group.querySelectorAll('li:not(.sub)')];
+    const boxes = [];
+    for (const row of rows) {
+      const box = row.querySelector('input');
+      const available = row.id==='players-row' ? info?.players : row.id==='heights-row' ? info?.heights : true;
+      if (available) { count++; if (box.checked) enabled++; }
+      row.hidden = !available || !(title+' '+row.textContent).toLocaleLowerCase().includes(query)
+        || (filter !== 'all' && box.checked !== (filter==='on'));
+      if (!row.hidden) boxes.push(box);
+    }
+    matches += boxes.length;
+    const on = boxes.filter(b=>b.checked).length, all=group.querySelector('.gall');
+    all.checked = on>0 && on===boxes.length;
+    all.indeterminate = on>0 && on<boxes.length;
     group.hidden = !boxes.length;
-    all.checked = on > 0 && on === boxes.length;
-    all.indeterminate = on > 0 && on < boxes.length;
+    all.setAttribute('aria-label',title);
+    let counter=group.querySelector('small');
+    if (!counter) group.querySelector('summary').append(counter=document.createElement('small'));
+    counter.textContent=on+' / '+boxes.length;
+    if (query || filter!=='all') group.open=true;
+    else if (group.dataset.filtered) group.open=!folded.has(group.dataset.g);
+    group.dataset.filtered = query || filter!=='all' ? '1' : '';
   }
-}
-/** The contour switches and the colour key follow the height layer. */
-function heightRows() {
+  $('layerCount').textContent=enabled+' / '+count;
+  $('noLayers').hidden=!!matches;
   const on = !!info?.heights && $('show-heights').checked;
-  if (rowsFor !== info) { rowsFor = info; heightRows(); groups(); }
-  for (const id of ['h-thin', 'h-num', 'h-ramp']) $(id + '-row').hidden = !on;
-  $('ramp').hidden = !(on && $('h-ramp').checked);
+  for (const id of ['h-thin','h-num','h-ramp']) $(id+'-row').hidden=!on || $('heights-row').hidden;
+  $('ramp').hidden=!(on && $('h-ramp').checked && scale>=.5);
 }
-
+function updateLayers(rows,action) {
+  for (const row of rows) {
+    const box = row.querySelector('input');
+    if (action==='reset') {
+      box.checked = row.classList.contains('drawing') || row.dataset.default==='true';
+      const slider = row.querySelector('input[type=range]');
+      slider.value=100; slider.title='100%';
+    } else if (typeof action==='boolean') box.checked=action;
+    const id=row.dataset.key;
+    preferences[id]={...preferences[id],on:box.checked};
+  }
+  remember(layerStore(),preferences);
+  if (detailAt && !$('detail').hidden) details(...detailAt);
+  if (cursorAt) $('under').textContent=under(...cursorAt);
+  groups(); later();
+}
 /** Lines and named points, over everything else; a block's middle is where its line runs. */
 /** The two ends of a road on screen. A road runs through the whole block at each end, so the line goes to the block's edge, not its middle. */
 function reach2(line) {
@@ -729,11 +928,12 @@ function drawings(list) {
   const thick = Math.max(2, sx(2) - sx(0));
   g.lineCap = g.lineJoin = 'round';
   for (const drawing of list) {
-    if (hidden.has(drawing.name)) continue;
+    if (!visibleDrawing(drawing)) continue;
+    g.globalAlpha = alpha(drawingKey(drawing));
     g.strokeStyle = drawing.color;
     // A drawing that says how wide its roads are is drawn that wide, always: the width in blocks times the zoom.
     if (drawing.widths) {
-      g.globalAlpha = .8;
+      g.globalAlpha *= .8;
       (drawing.lines ?? []).forEach((line, i) => {
         g.lineWidth = Math.max(2, (drawing.widths[i] ?? 5) * scale);
         g.lineCap = 'butt';
@@ -743,7 +943,7 @@ function drawings(list) {
         g.lineTo(to[0], to[1]);
         g.stroke();
       });
-      g.globalAlpha = 1;
+      g.globalAlpha = alpha(drawingKey(drawing));
       g.lineCap = 'round';
     }
     g.lineWidth = Math.min(thick, 6);
@@ -763,31 +963,33 @@ function drawings(list) {
       g.lineWidth = 3;
       g.strokeStyle = '#000';
       g.stroke();
-      if (point.name && sx(100) - sx(0) > 20) {
+      if ($('labels').checked && point.name && sx(100) - sx(0) > 20) {
         g.fillStyle = '#fff';
         g.strokeText(point.name, x, y - 18);
         g.fillText(point.name, x, y - 18);
       }
     }
   }
+  g.globalAlpha = 1;
 }
 
 /* online players of the world, refreshed every few seconds while the layer is on */
-let roster = [], rosterAt = 0, rosterWorld = '';
+let rosterPending = null, roster = [], rosterAt = 0, rosterWorld = '';
 function players() {
-  $('players-row').hidden = !info?.players;
-  $('heights-row').hidden = !info?.heights;
+
+
   if (!info?.players || !$('show-players').checked) return;
-  if (Date.now() - rosterAt > 4000 || rosterWorld !== world) {
+  if (!disconnected && (Date.now() - rosterAt >= 3900 || rosterWorld !== world) && rosterPending !== world) {
     rosterAt = Date.now();
-    const asked = world;
-    api(`/api/players?world=${encodeURIComponent(asked)}`).then(r => r.json()).then(found => { roster = found; rosterWorld = asked; later(); }).catch(() => {});
+    const asked = rosterPending = world, session=generation;
+    api(`/api/players?world=${encodeURIComponent(asked)}`).then(r => r.json()).then(found => { if (session===generation && asked === world) { roster = found; rosterWorld = asked; later(); } }).catch(() => {}).finally(() => { if (rosterPending === asked) rosterPending = null; });
   }
-  if (rosterWorld !== world) return;
+  if (disconnected || rosterWorld !== world) return;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = getComputedStyle(document.body).font;
   g.lineWidth = 3;
+  g.globalAlpha = alpha('show-players');
   for (const p of roster) {
     const x = sx(p.x + .5), y = sz(p.z + .5);
     if (x < -50 || y < -50 || x > canvas.width + 50 || y > canvas.height + 50) continue;
@@ -798,15 +1000,17 @@ function players() {
     g.strokeStyle = '#000';
     g.stroke();
     g.fillStyle = '#fff';
+    if (!$('labels').checked) continue;
     g.strokeText(p.name, x, y - 16);
     g.fillText(p.name, x, y - 16);
   }
+  g.globalAlpha = 1;
 }
 
 function overlays() {
   const data = outline(world);
   if (!data) return;
-  switches(data.overlays ?? []);
+  if (listedData !== data) { switches(data.overlays ?? []); listedData = data; }
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = getComputedStyle(document.body).font;
@@ -820,28 +1024,31 @@ function overlays() {
       for (const [x1, z1, x2, z2] of row.boxes) {
         const left = sx(x1), top = sz(z1), width = sx(x2 + 1) - left, height = sz(z2 + 1) - top;
         if (left > canvas.width || top > canvas.height || left + width < 0 || top + height < 0) continue;
-        g.globalAlpha = kind === 'regions' ? .12 : .25;
+        g.globalAlpha = alpha('show-'+kind) * (kind === 'regions' ? .12 : .25);
         g.fillRect(left, top, width, height);
-        g.globalAlpha = 1;
+        g.globalAlpha = alpha('show-'+kind);
         g.strokeRect(left, top, width, height);
         if (!widest || width * height > widest[2] * widest[3]) widest = [left, top, width, height];
       }
       const label = plain(row.name);
-      if (widest && label && g.measureText(label).width < widest[2] && widest[3] > 18) labels.push([label, widest]);
+      if ($('labels').checked && widest && label && g.measureText(label).width < widest[2] && widest[3] > 18) labels.push([label, widest, kind]);
     }
   }
   g.lineWidth = 3;
   g.strokeStyle = '#000';
   g.fillStyle = '#fff';
-  for (const [label, [left, top, width, height]] of labels) {
+  for (const [label, [left, top, width, height], kind] of labels) {
+    g.globalAlpha = alpha('show-'+kind);
     g.strokeText(label, left + width / 2, top + height / 2);
     g.fillText(label, left + width / 2, top + height / 2);
   }
+  g.globalAlpha = 1;
   drawings(data.overlays ?? []);
 }
 
 /** A card about everything shown under a block, the smallest first; closed by a press on nothing. */
 function details(x, z) {
+  detailAt = [x,z];
   const data = outlines.get(world)?.data, found = [];
   if (data) for (const kind of Object.keys(KINDS)) {
     if (!$(`show-${kind}`).checked) continue;
@@ -872,6 +1079,7 @@ function details(x, z) {
 
 /** The names of what is under a block, in the layers that are shown. */
 function under(x, z) {
+  cursorAt = [x,z];
   const data = outlines.get(world)?.data, names = [];
   if (data) for (const kind of Object.keys(KINDS)) {
     if (!$(`show-${kind}`).checked) continue;
@@ -882,9 +1090,10 @@ function under(x, z) {
 }
 
 function anchorsFresh() {
-  if (Date.now() - anchorsAt < 10_000) return;
+  if (disconnected || Date.now() - anchorsAt < 10_000) return;
   anchorsAt = Date.now();
-  api('/api/points').then(r => r.json()).then(found => { anchors = found; later(); }).catch(() => {});
+  const asked=world, session=generation;
+  api('/api/points').then(r => r.json()).then(found => { if (asked!==world || generation!==session) return; anchors = found; later(); }).catch(() => {});
 }
 
 /** A numbered square on the block: filled once it has been set exactly in game, hollow while rough. */
@@ -933,7 +1142,7 @@ function lines() {
   if (grab?.lines) return grab.lines;
   const found = [];
   for (const d of outline(world)?.overlays ?? [])
-    if (!hidden.has(d.name)) d.lines?.forEach((l, i) => { if (l.length === 2) found.push({id: d.ids?.[i], a: l[0].slice(), b: l[1].slice(), width: d.widths?.[i] ?? 5, todo: d.color === TODO}); });
+    if (visibleDrawing(d)) d.lines?.forEach((l, i) => { if (l.length === 2) found.push({id: d.ids?.[i], a: l[0].slice(), b: l[1].slice(), width: d.widths?.[i] ?? 5, todo: d.color === TODO}); });
   return found;
 }
 const roads = () => lines().filter(l => l.id);
@@ -1098,7 +1307,7 @@ function startPlacing() {
   later();
 }
 function cancelRoad() {
-  settle();
+  discardPlan(); settle();
   area = areaFrom = plan = null;
   boxing = false;
   chosen = null;
@@ -1114,17 +1323,125 @@ async function sent(path, body) {
 /** The time of day, for "saved at". */
 const clock = () => new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hour12: false});
 /** A message in the panel; red when it is a failure. */
-function say(message, bad) { $('message').textContent = message; $('message').style.color = bad ? '#ff5555' : ''; }
+function say(message, bad) { $('draftMessage').textContent = bad ? message : ''; $('message').textContent = message; $('message').style.color = bad ? '#ff5555' : ''; }
 /** Sends one plan change; the server answers only once the plan file was written and read back. Throws the reason when it was not. */
-async function saveRoad(body) {
-  const answer = await (await api('/api/road', {method: 'POST', body})).json();
-  if (!answer.ok) throw new Error(text('roadNotSaved', answer.reason));
+const drafts = new Map(), sending = new Set();
+let reviewing = false;
+function draftStore(name) { return 'road-drafts:'+name; }
+function notebook(name) {
+  if (!drafts.has(name)) {
+    let saved = [];
+    try { saved = JSON.parse(sessionStorage.getItem(draftStore(name))) ?? []; } catch {}
+    drafts.set(name,new Map(Array.isArray(saved) ? saved.filter(v=>Array.isArray(v) && typeof v[1]?.body==='string') : []));
+  }
+  return drafts.get(name);
+}
+function flushDrafts(name) {
+  try { sessionStorage.setItem(draftStore(name),JSON.stringify([...notebook(name)])); }
+  catch { say(text('draftFailed'),true); }
+  if (name===world) showDrafts();
+}
+function stageDraft(body, from, name=world, planned=false) {
+  const id=body.split(',')[1], book=notebook(name);
+  const old=book.get(id);
+  if (old?.body===body) return old;
+  const item={body,from:old?.from || from,planned};
+  book.set(id,item);
+  flushDrafts(name);
+  return item;
+}
+function clearDraft(name,id,item) {
+  const book=notebook(name);
+  if (book.get(id)===item) { book.delete(id); flushDrafts(name); }
+}
+function showDrafts() {
+  const allowed=picking() && info.edit;
+  const book=allowed ? notebook(world) : new Map();
+  const pending=[...book].filter(([,item])=>!sending.has(item));
+  $('draft').hidden=!pending.length;
+  $('draftNotice').hidden=!pending.length;
+  $('draftCount').textContent=pending.length;
+  const previous=$('draftList').value;
+  $('draftList').replaceChildren(...pending.map(([id,item])=>new Option(item.body,id)));
+  if (pending.some(([id])=>id===previous)) $('draftList').value=previous;
+  $('draftApply').disabled=disconnected || !allowed || reviewing;
+}
+function roadBody(c) {
+  return (c.fresh ? ['add',c.id,...c.a,...c.b,kind] : ['edit',c.id,...c.a,...c.b]).join(',');
+}
+function snapshot() {
+  if (!world || !info?.edit || !picking()) return;
+  if (chosen?.dirty) stageDraft(roadBody(chosen),chosen.from);
+  if (plan) {
+    const book=notebook(world);
+    for (const op of plan.ops) book.set(op.id,{body:bodyOf(op),from:op.from,planned:true});
+    flushDrafts(world);
+  }
+}
+function discardPlan() {
+  if (!plan) return;
+  for (const op of plan.ops) {
+    const item=notebook(world).get(op.id);
+    if (item?.planned && item.body===bodyOf(op)) clearDraft(world,op.id,item);
+  }
+}
+$('draftNotice').onclick=()=>{
+  if (document.querySelector('aside').classList.contains('closed')) $('fold').click();
+  $('draft').scrollIntoView({block:'nearest'}); $('draftList').focus();
+};
+$('draftDrop').onclick=()=>{
+  const id=$('draftList').value, item=notebook(world).get(id);
+  if (!item || sending.has(item)) return;
+  if (chosen?.id===id) { clearTimeout(nudged); chosen=null; grab=null; }
+  if (plan?.ops.some(op=>op.id===id)) { plan=null; area=null; }
+  clearDraft(world,id,item);
+  restoreRoads(); roadPanel();
+};
+$('draftCopy').onclick=async()=>{
+  try { await navigator.clipboard.writeText([...notebook(world).values()].map(v=>v.body).join('\n')); say(text('copied')); }
+  catch { $('draftList').focus(); }
+};
+$('draftApply').onclick=async()=>{
+  const id=$('draftList').value, name=world, entry=notebook(name).get(id), session=generation;
+  if (reviewing || !entry || sending.has(entry) || disconnected || !picking() || !info.edit) return;
+  const [type,roadId,...args]=entry.body.split(',');
+  if (roadId!==id || !['add','edit','remove'].includes(type) || !confirm(text('draftApply')+'\n'+entry.body)) return;
+  reviewing=true; $('draftApply').disabled=true;
+  try {
+    const data=await (await api('/api/layers?world='+encodeURIComponent(name),{cache:'no-store'})).json();
+    if (world!==name || session!==generation || notebook(name).get(id)!==entry || !info?.edit || sending.has(entry)) return;
+    const layer=data.overlays?.find(d=>d.ids?.includes(id));
+    const line=layer?.lines[layer.ids.indexOf(id)];
+    const same=(a,b)=>a?.flat().join(',')===b?.flat().join(',');
+    const applied=type==='remove' ? !line : same(line,args.slice(0,4));
+    if (!applied) {
+      if (type==='add' ? !!line : !entry.from || !same(line,[entry.from.a,entry.from.b])) return say(text('draftConflict'),true);
+      await saveRoad(entry.body);
+    } else clearDraft(name,id,entry);
+    if (world!==name || session!==generation) return;
+    if (chosen?.id===id) { clearTimeout(nudged); chosen=null; grab=null; }
+    if (plan?.ops.some(op=>op.id===id)) { plan=null; area=null; }
+    restoreRoads(); roadPanel(); say(text('roadSaved',clock()));
+  } catch(error) { say(error.message,true); }
+  finally { reviewing=false; showDrafts(); }
+};
+
+async function saveRoad(body, from) {
+  if (!picking() || !info.edit) throw new Error(text('refused'));
+  const name=world, id=body.split(',')[1];
+  const entry=stageDraft(body,from ?? roads().find(r=>r.id===id));
+  sending.add(entry); showDrafts();
+  try {
+    const answer=await (await api('/api/road',{method:'POST',body})).json();
+    if (!answer.ok) throw new Error(text('roadNotSaved',answer.reason));
+    clearDraft(name,id,entry);
+  } finally { sending.delete(entry); showDrafts(); }
 }
 /** What the page showed ahead of the server is taken back to what the server holds. */
 function restoreRoads() { outlines.forEach(o => o.at = 0); later(); }
-async function roadCall(body, id, check) {
+async function roadCall(body, id, check, from) {
   try {
-    await saveRoad(body);
+    await saveRoad(body,from);
     say(text('roadSaved', clock()));
     verify(check, 0);
   } catch (error) { say(error.message, true); restoreRoads(); }
@@ -1143,7 +1460,7 @@ function verify(check, tries) {
 /** Whatever is half done is sent now: nothing is lost by picking another road, leaving the mode or closing the page. */
 function settle() {
   clearTimeout(nudged);
-  applyRoad();
+  if (disconnected) { snapshot(); if (chosen) chosen.dirty=false; } else applyRoad();
 }
 /** The picture follows at once; the server's own copy replaces it a moment later. */
 function show(c) {
@@ -1155,13 +1472,14 @@ function show(c) {
 function applyRoad() {
   const c = chosen;
   if (!c || !c.dirty) return;
+  if (disconnected) { snapshot(); c.dirty=false; return; }
   show(c);
   const same = r => r.id === c.id && r.a.join() === c.a.join() && r.b.join() === c.b.join();
-  const body = (c.fresh ? ['add', c.id, ...c.a, ...c.b, kind] : ['edit', c.id, ...c.a, ...c.b]).join(',');
+  const body = roadBody(c);
   history.push(c.fresh ? {op: 'add', id: c.id} : {op: 'edit', id: c.id, a: c.from.a.slice(), b: c.from.b.slice()});
   redo.length = 0;
   if (history.length > 50) history.shift();
-  roadCall(body, c.id, () => roads().some(same));
+  roadCall(body, c.id, () => roads().some(same), c.from);
   c.from = {a: c.a.slice(), b: c.b.slice()};
   c.dirty = c.fresh = false;
   roadPanel();
@@ -1310,7 +1628,10 @@ function drop(id) { for (const d of outline(world)?.overlays ?? []) { const i = 
 function put(o) { const d = (outline(world)?.overlays ?? []).find(x => x.color === TODO && x.ids); if (d) { d.ids.push(o.id); d.lines.push([o.a.slice(), o.b.slice()]); d.widths?.push(o.width ?? (o.kind === 'a' ? 11 : 5)); } }
 async function runPlan() {
   if (!plan) return true;
+  if (disconnected) { snapshot(); return false; }
+  const name=world, session=generation;
   const ops = plan.ops, steps = [];
+  snapshot();
   plan = null;
   area = null;
   boxing = false;
@@ -1318,7 +1639,9 @@ async function runPlan() {
   $('message').textContent = text('roadWorking', ops.length);
   try {
     for (const o of ops) {
-      await saveRoad(bodyOf(o));
+      if (world!==name || generation!==session) return false;
+      await saveRoad(bodyOf(o),o.from);
+      if (world!==name || generation!==session) return false;
       if (o.type === 'remove') { drop(o.id); steps.push({op: 'remove', id: o.id, a: o.from.a, b: o.from.b, kind: o.kind}); }
       else if (o.type === 'add') { put(o); steps.push({op: 'add', id: o.id}); }
       else { show(o); steps.push({op: 'edit', id: o.id, a: o.from.a, b: o.from.b}); }
@@ -1338,10 +1661,13 @@ async function runPlan() {
 }
 /** A whole batch goes back: the roads cut away return, the pieces added leave, the ends cut back are put as they were. */
 async function undoBatch(last) {
+  const name=world, session=generation;
   try {
     for (const step of last.steps.slice().reverse()) {
       const body = step.op === 'add' ? 'remove,' + step.id : step.op === 'remove' ? ['add', step.id, ...step.a, ...step.b, step.kind].join(',') : ['edit', step.id, ...step.a, ...step.b].join(',');
+      if (world!==name || generation!==session) return;
       await saveRoad(body);
+      if (world!==name || generation!==session) return;
       if (step.op === 'add') drop(step.id);
       else if (step.op === 'remove') put({id: step.id, a: step.a, b: step.b, kind: step.kind});
       else show({id: step.id, a: step.a, b: step.b});
@@ -1522,7 +1848,7 @@ function draw() {
     canvas.width = view.clientWidth;
     canvas.height = view.clientHeight;
   } else g.clearRect(0, 0, canvas.width, canvas.height);
-  if (!world) return;
+  if (!world || !info) return;
   g.imageSmoothingEnabled = false;
   const left = cx - canvas.width / 2 / scale, top = cz - canvas.height / 2 / scale;
   const right = cx + canvas.width / 2 / scale, bottom = cz + canvas.height / 2 / scale;
@@ -1543,10 +1869,13 @@ function draw() {
       const x = sx(rx * REGION), z = sz(rz * REGION);
       g.drawImage(have.image, x, z, sx((rx + 1) * REGION) - x, sz((rz + 1) * REGION) - z);
     }
-  if (info?.heights && $('show-heights').checked && scale >= .5) drawHeights();
+  $('ramp').hidden = !(info?.heights && $('show-heights').checked && $('h-ramp').checked && scale>=.5);
+  if (info?.heights && $('show-heights').checked && scale >= .5) {
+    g.globalAlpha = alpha('show-heights'); drawHeights(); g.globalAlpha = 1;
+  }
   ask();
   forget();
-  if (scale >= 1) {
+  if ($('grid').checked && scale >= 1) {
     g.strokeStyle = 'rgba(0,0,0,.28)';
     g.lineWidth = 1;
     g.beginPath();
@@ -1686,8 +2015,14 @@ function release(e, keep) {
 }
 canvas.onpointerup = e => release(e, true);
 canvas.onpointercancel = e => release(e, !!grab);
-addEventListener('pagehide', settle);
-addEventListener('visibilitychange', () => { if (document.hidden) settle(); });
+addEventListener('pagehide', snapshot);
+addEventListener('offline', () => retry());
+addEventListener('online', resume);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { clearTimeout(nudged); snapshot(); if (chosen?.dirty) chosen.dirty=false; }
+  else if (disconnected || info) resume();
+});
+addEventListener('pageshow', e => { if (e.persisted) resume(); });
 addEventListener('resize', later);
 /* keyboard: see the help sheet (? or H); typing in a field is never taken */
 /* a field being typed in, a menu or a number box keeps its keys; so does a focused button for Enter and Tab */
@@ -1707,7 +2042,7 @@ function toolsEscape() {
   if (!moving) mode('move');
 }
 addEventListener('keydown', e => {
-  if (typing(e) || e.altKey) return;
+  if (typing(e) || e.altKey || e.target.closest?.('#layers')) return;
   const k = e.key, low = k.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (ctrl) {
     if (!roadMode) return;
@@ -1767,6 +2102,7 @@ function mode(value) {
   enter(value);
 }
 function enter(value) {
+  if (value==='road' && !(picking() && info.edit)) return;
   roadMode = value === 'road';
   document.body.classList.toggle('roading', roadMode);
   const side = document.querySelector('aside');
@@ -1781,15 +2117,36 @@ function enter(value) {
   for (const id of ['move', 'add', 'remove', 'point', 'road']) $(id).setAttribute('aria-pressed', id === value);
   canvas.style.cursor = moving ? 'grab' : 'crosshair';
 }
-function forgetCode() { try { localStorage.removeItem('map-code'); } catch (e) {} $('forgetRow').hidden = true; }
+function forgetCode() {
+  if (location.hash) window.history.replaceState(null,'',location.pathname+location.search);
+  try { localStorage.removeItem('map-code'); } catch (e) {} $('forgetRow').hidden = true; }
+function resetSession() {
+  snapshot(); generation++; infoRequest++;
+  clearTimeout(pollTimer); clearTimeout(retryTimer); retryTimer = null;
+  clearTimeout(redrawTimer); redrawPending = false;
+  clearTimeout(nudged); picked.clear(); history.length = redo.length = 0;
+  chosen = plan = grab = placing = area = areaFrom = null; roadMode = false;
+  from=to=null; moving=true; pointing=boxing=ranging=false;
+  ranges=[]; sel=-1; renderRanges();
+  $('leave').hidden=true;
+  if (sideWas) { document.querySelector('aside').classList.remove('closed'); sideWas=false; }
+  document.body.classList.remove('roading'); $('roadbar').hidden = true;
+  info = null; world = ''; anchors = []; roster = []; rosterWorld = '';
+  regions.clear(); outlines.clear(); heightPics.clear();
+  $('world').replaceChildren(); $('detail').hidden = true; $('detail').replaceChildren();
+  $('under').textContent = '—'; $('empty').textContent = '';
+  switches([]); state(); draw();
+}
 function use(code) {
+  resetSession();
+  codeRejected=false;
   key = code.trim().toUpperCase();
   $('code').value = key;
   $('message').textContent = '';
   picked.clear();
   load(true);
 }
-$('forget').onclick = () => { forgetCode(); key = ''; $('code').value = ''; info = null; picked.clear(); $('message').textContent = ''; load(true); };
+$('forget').onclick = () => { forgetCode(); use(''); };
 $('enter').onsubmit = e => { e.preventDefault(); use($('code').value); };
 addEventListener('hashchange', () => use(location.hash.slice(1)));
 $('world').onchange = () => { go($('world').value, info.world === $('world').value ? info.center : info.worlds[$('world').value]); if (info.admin) poll(); };
@@ -1800,22 +2157,30 @@ $('fold').onclick = () => {
   $('fold').setAttribute('aria-label', label);
   $('fold').setAttribute('aria-expanded', !closed);
 };
-for (const kind of Object.keys(KINDS)) $(`show-${kind}`).onchange = later;
-$('show-players').onchange = later;
+$('layerSearch').placeholder = text('searchLayers');
+$('layerSearch').oninput = $('layerFilter').onchange = groups;
 $('layers').addEventListener('change', e => {
   const box = e.target;
+  if (box.type !== 'checkbox') return;
   if (box.classList.contains('gall')) {
-    const want = box.checked;
-    for (const each of box.closest('.group').querySelectorAll('li:not([hidden]) input')) if (each.checked !== want) { each.checked = want; each.dispatchEvent(new Event('change', {bubbles: true})); }
-  }
-  heightRows();
-  groups();
-  later();
+    updateLayers(box.closest('.group').querySelectorAll('li:not(.sub):not([hidden])'), box.checked);
+  } else if (box.closest('li:not(.sub)')) updateLayers([box.closest('li')]);
+  else { preferences[box.id] = {on:box.checked}; updateLayers([]); }
 });
+$('showAll').onclick = () => updateLayers(layerRows(),true);
+$('hideAll').onclick = () => updateLayers(layerRows(),false);
+$('resetLayers').onclick = () => {
+  preferences={reset:true};
+  for (const id of ['grid','labels','h-thin','h-num','h-ramp']) $(id).checked=true;
+  $('layerSearch').value=''; $('layerFilter').value='all';
+  updateLayers(layerRows(),'reset');
+};
 /* a folded group stays folded on the next visit */
-const folded = new Set(remembered('folded-groups', []));
+const savedGroups=remembered('folded-groups', []);
+const folded = new Set(Array.isArray(savedGroups) ? savedGroups : []);
 for (const group of document.querySelectorAll('#layers .group')) group.open = !folded.has(group.dataset.g);
 $('layers').addEventListener('toggle', e => {
+  if (e.target.dataset.filtered) return;
   if (e.target.open) folded.delete(e.target.dataset.g); else folded.add(e.target.dataset.g);
   remember('folded-groups', [...folded]);
 }, true);
@@ -1834,7 +2199,7 @@ $('leaveSave').onclick = async () => {
   leaving = null;
   if (plan ? await runPlan() : (settle(), true)) enter(value);
 };
-$('leaveDrop').onclick = () => { $('leave').hidden = true; clearTimeout(nudged); if (chosen) chosen.dirty = false; plan = null; restoreRoads(); enter(leaving); leaving = null; };
+$('leaveDrop').onclick = () => { $('leave').hidden = true; clearTimeout(nudged); if (chosen) chosen.dirty = false; discardPlan(); plan = null; restoreRoads(); enter(leaving); leaving = null; };
 $('leaveKeep').onclick = () => { $('leave').hidden = true; leaving = null; };
 $('rAdd').onclick = startPlacing;
 $('rCancel').onclick = cancelRoad;
@@ -1981,14 +2346,17 @@ async function refreshView() {
     watchRedraw(0);
   } catch (error) { say(error.status === 429 ? text('tooSoon') : error.message, true); }
 }
+let redrawTimer;
 function watchRedraw(tries) {
-  setTimeout(async () => {
+  redrawPending = true;
+  clearTimeout(redrawTimer);
+  redrawTimer = setTimeout(async () => {
     let queued = 0;
     try { queued = (await (await api('/api/info')).json()).queued ?? 0; } catch (error) { return; }
     regions.forEach(expire);
     later();
     if (queued > 0 && tries < 120) watchRedraw(tries + 1);
-    else say(text('refreshDone'));
+    else { redrawPending = false; say(text('refreshDone')); }
   }, 5000);
 }
 $('refresh').onclick = async () => {
@@ -1997,8 +2365,8 @@ $('refresh').onclick = async () => {
     await api('/api/refresh', {method: 'POST'});
     info.drawing = true;
     state();
-    setTimeout(poll, 2000);
-  } catch (error) { $('message').textContent = text(error.status === 429 ? 'tooSoon' : 'badCode'); }
+    clearTimeout(pollTimer); pollTimer = setTimeout(poll, 2000);
+  } catch (error) { $('message').textContent = error.status === 429 ? text('tooSoon') : error.message; }
 };
 $('clear').onclick = () => { picked.clear(); later(); };
 $('in').onclick = () => step(1);
