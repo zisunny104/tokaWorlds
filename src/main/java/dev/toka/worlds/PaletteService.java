@@ -16,7 +16,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
-/** Full scan: loads each chunk of the configured worlds while nobody is online so the core's read-time palette tidy gets written back. Needs a core that tidies on read. */
+/** Full scan: loads each chunk of the configured worlds while nobody is online, or more slowly with players on (run-with-players), so the core's read-time palette tidy gets written back. Needs a core that tidies on read. */
 final class PaletteService {
     private final PluginBase plugin;
     private final DocumentStore store;
@@ -141,11 +141,10 @@ final class PaletteService {
         return out.toString().stripTrailing();
     }
 
-    /** Lists the chunks of the world once, on its own thread, by reading the keys of the world database. */
+    /** Lists every position within radius-chunks of the origin once, on its own thread. */
     private void startScan(String world, Level level) {
         if (!scanning.add(world)) return;
         LevelProvider provider = level.getProvider();
-        int dimension = level.getDimension();
         info.accept(m.text("log.palette.listing", world));
         int radius = Math.max(1, Math.min(1000, config("radius-chunks", 160)));
         Thread thread = new Thread(() -> {

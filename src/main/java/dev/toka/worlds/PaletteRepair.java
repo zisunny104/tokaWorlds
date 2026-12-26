@@ -19,7 +19,7 @@ final class PaletteRepair {
         static Progress start() { return new Progress(0, 0, 0, 0); }
     }
 
-    /** Walks the chunk list a few chunks per call; stops at once while players are online. */
+    /** Walks the chunk list a few chunks per call; stops at once when told to. */
     static final class Job {
         private final long[] list;
         private final Chunks chunks;

@@ -44,8 +44,8 @@ import javax.net.ssl.SSLContext;
 
 /**
  * A top-down map on a web page. With web.public anybody may look at what has been drawn; picking chunks needs a code an
- * admin makes in game, which lasts a while, is for one world, and can only hand in proposals: nothing in the map changes
- * until somebody approves them on the server. The web threads never touch the world: the map is drawn by the server thread
+ * admin makes in game, which lasts a while and is for one world; no block changes until somebody approves the proposal on
+ * the server. Those with tokaWorlds.edit, and standing codes, may also change the road plan. The web threads never touch the world: the map is drawn by the server thread
  * a few chunks per tick into the tile files the web threads serve, and proposals are queued back to it.
  */
 final class WebMap implements Listener {
@@ -55,7 +55,6 @@ final class WebMap implements Listener {
     private static final class Session {
         final String world, owner;
         final int minX, minZ, size;
-        final String code;
         /** A standing code for the whole map: no radius, no world of its own, no counters. */
         final boolean admin;
         /** Whether the player who opened the page may edit roads from it. */
@@ -68,8 +67,7 @@ final class WebMap implements Listener {
         volatile boolean refresh, drawing;
         long refreshed;
 
-        Session(String code, String world, String owner, int minX, int minZ, int size, boolean edit, long lifetime, boolean admin) {
-            this.code = code;
+        Session(String world, String owner, int minX, int minZ, int size, boolean edit, long lifetime, boolean admin) {
             this.admin = admin;
             this.expires = System.currentTimeMillis() + lifetime;
             this.edit = edit;
@@ -99,8 +97,8 @@ final class WebMap implements Listener {
     private final Regen regen;
     private final Messages messages;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
-    private record MainTask(java.util.function.Supplier<String> job, java.util.concurrent.CompletableFuture<String> done) {}
     /** Work for the server thread whose outcome the page waits for: null is done, anything else is the reason it was not. */
+    private record MainTask(java.util.function.Supplier<String> job, java.util.concurrent.CompletableFuture<String> done) {}
     /** When an administrator code last asked for a redraw, by owner: one in 30 seconds. */
     private final java.util.concurrent.ConcurrentHashMap<String, Long> adminRefreshed = new java.util.concurrent.ConcurrentHashMap<>();
     private final ConcurrentLinkedQueue<MainTask> mainTasks = new ConcurrentLinkedQueue<>();
@@ -703,7 +701,6 @@ final class WebMap implements Listener {
     /** The owner name of a standing code's session: "web:" and the last four characters of the code. */
     static final String STANDING = "web:", ARTERIAL = "\u5e79\u9053";
 
-    /** /world web [世界] [半徑]：以所在位置（主控台為出生點）為中心畫地圖並給出連結 */
     /** /world web check: what the web map stands on, one line each, so a fault is found without reading the log. */
     private void check(CommandSender sender) {
         java.util.function.BiConsumer<String, String> line = (label, value) -> sender.sendMessage(t("msg.web.checkLine", t(label), value));
@@ -757,6 +754,7 @@ final class WebMap implements Listener {
         }
     }
 
+    /** /world web [世界] [半徑]：以所在位置（主控台為出生點）為中心畫地圖並給出連結；check、token 另見各自的方法 */
     void open(CommandSender sender, String[] args) {
         if (args.length > 1 && args[1].equalsIgnoreCase("check")) {
             if (sender instanceof Player && !sender.hasPermission("tokaWorlds.edit")) throw new IllegalStateException(t("err.web.tokenPermission"));
@@ -784,7 +782,7 @@ final class WebMap implements Listener {
         String token = letters.toString();
         // Codes live in memory only: a restart ends every session, and at most MAX_SESSIONS are open at once.
         long minutes = Math.max(1, Math.min(MAX_MINUTES, plugin.getConfig().getInt("web.session-minutes", DEFAULT_MINUTES)));
-        Session session = new Session(token, level.getFolderName(), sender.getName(), cx - radius, cz - radius, radius * 2 + 1,
+        Session session = new Session(level.getFolderName(), sender.getName(), cx - radius, cz - radius, radius * 2 + 1,
                 sender.hasPermission("tokaWorlds.edit"), minutes * 60_000L, false);
         session.marks.addAll(regen.marked(session.world));
         sessions.put(token, session);
@@ -1250,7 +1248,7 @@ final class WebMap implements Listener {
         String asked = exchange.getRequestHeaders().getFirst("X-World");
         var names = worlds.keySet();
         String world = asked != null && names.contains(asked) ? asked : names.stream().sorted().findFirst().orElse("");
-        return new Session("", world, STANDING + entry.tail(), 0, 0, 0, true, Long.MAX_VALUE / 2, true);
+        return new Session(world, STANDING + entry.tail(), 0, 0, 0, true, Long.MAX_VALUE / 2, true);
     }
 
     private AdminTokens tokens;

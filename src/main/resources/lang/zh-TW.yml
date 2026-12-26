@@ -269,7 +269,6 @@ err:
   returnPending: "玩家還有未完成的返回紀錄：${0}"
   # ${0}=玩家名稱
   playerNotMoved: "玩家未能移出：${0}"
-  noWorlds: "沒有可管理的世界"
   playerOnly: "只能在遊戲內使用"
   resendRunning: "你已有進行中的重送，請等它完成"
   unknownLink: "未知連動選項"
@@ -751,5 +750,4 @@ registration:
 entry:
   description: '世界管理、批次更名、資料連動與舊物品轉換。'
   help: '/world help 查看指令說明'
-  playerOnly: '只能在遊戲內使用。'
   admin: '/world admin 開啟管理視窗'

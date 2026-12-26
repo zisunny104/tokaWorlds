@@ -1,4 +1,4 @@
-# tokaWorlds 設定檔。修改後需重啟伺服器才會生效。
+# tokaWorlds 設定檔。/world reload 重新讀取語言與多數數值；世界載入、儲存、網頁伺服器與各項開關（enabled）需重啟伺服器。
 
 # 插件使用的語言，對應 jar 內 lang/ 資料夾的語系檔。內建 zh-TW 與 en-US，網頁地圖也跟著切換。
 # 想修改個別文字，可把同名檔放進 plugins/tokaWorlds/lang/（例如 zh-TW.yml），沒寫到的文字仍使用內建的。
@@ -85,6 +85,7 @@ palette-repair:
   run-with-players: true
   chunks-per-second-online: 8
   # 掃描範圍：以原點為中心往四方各幾個區塊（160 約等於 2560 格）。沒有區塊的位置只查一次，不佔每秒區塊額度。
+  radius-chunks: 160
   # 每步（每秒一次）最多查幾個位置，避免單步太久。
   lookups-per-step: 400
 
@@ -98,7 +99,7 @@ regen:
   backup-days: 30
   backup-max-mb: 1024
 
-# 網頁地圖：只能框選區塊送出提案，要在伺服器同意才會標記。變更後需重新啟動。
+# 網頁地圖：框選區塊只會送出提案，要在伺服器同意才會執行；代碼另可標記定位點，有編輯權限的還可修改道路規劃。變更後需重新啟動。
 web:
   enabled: false
   bind: 0.0.0.0
@@ -134,10 +135,9 @@ web:
     interval-ticks: 40
   # 畫地圖時每個 tick 處理幾個區塊。
   chunks-per-tick: 2
-  # 畫好的地圖存在 map-cache2/。會把已載入世界已產生的區塊全部畫完（出生點往外），有玩家在線時放慢五倍。
+  # 畫好的地圖存在 map-cache/。會把已載入世界已產生的區塊全部畫完（出生點往外），有玩家在線時放慢五倍。
   cache:
     fill: true
-    radius-chunks: 128
     # 每幾個 tick 畫一個區塊。
     fill-ticks: 4
     # 有變動的區塊自動排隊重畫（放置/破壞方塊、爆炸、火、成長、區塊卸載時有改動，以及其他插件呼叫 markDirty）。只覆蓋舊圖塊，不會清除。

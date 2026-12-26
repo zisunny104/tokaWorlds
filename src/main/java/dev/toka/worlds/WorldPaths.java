@@ -6,9 +6,7 @@ import dev.toka.i18n.Messages;
 public final class WorldPaths {
     private final Path root;
     private final Messages messages;
-    public WorldPaths(Path root) throws IOException {this(root,new Messages(WorldPaths.class.getClassLoader(),root,"zh-TW",null));}
     public WorldPaths(Path root,Messages messages) throws IOException {this.root=root.toRealPath();this.messages=messages;}
-    public Path root(){return root;}
     public Path world(String name) {
         if(name==null || !name.matches("[\\p{L}\\p{N}_-]{1,64}") || name.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])")) throw new IllegalArgumentException(messages.text("err.worldName"));
         Path path=root.resolve(name).normalize();

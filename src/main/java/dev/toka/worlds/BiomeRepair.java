@@ -107,7 +107,7 @@ final class BiomeRepair {
     }
     interface ProgressStore { void save(Progress progress) throws IOException; }
 
-    /** Walks the list a few chunks per call; stops at once while players are online. */
+    /** Walks the list a few chunks per call; stops at once when told to. */
     static final class Job {
         private final long[] list;
         private final Chunks chunks;

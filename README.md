@@ -26,14 +26,20 @@
 | `resend` | `/world resend [半徑]` | 重送周圍連接方塊，只影響自己的畫面；半徑 1–48，預設 16 | `tokaWorlds.admin` |
 | `return` | `/world return` | 回到維護前的位置 | 所有人 |
 | `reload` | `/world reload` | 重新讀取設定與語言 | `tokaWorlds.admin` |
-| `redraw` | `/world redraw [世界] [半徑]` | 重繪地圖圖塊 | `tokaWorlds.admin` |
+| `redraw` | `/world redraw [世界] [半徑]`、`redraw area <世界> <x1> <z1> <x2> <z2>` | 重繪地圖圖塊；`area` 用方塊座標 | `tokaWorlds.admin` |
 | `block` | `/world block <世界> <x> <y> <z> <方塊編號[:資料]>` | 放置單一方塊 | `tokaWorlds.admin` |
-| `web token` | `/world web token <create｜show｜revoke>` | 管理網頁地圖代碼 | `tokaWorlds.admin` |
+| `web` | `/world web [世界] [半徑]` | 取得網頁地圖連結與臨時代碼；半徑 1–32，預設 8 | `tokaWorlds.admin` |
+| `web token` | `/world web token <create｜show｜revoke <末四碼>>` | 管理常駐代碼 | `tokaWorlds.admin` 及 `tokaWorlds.edit` |
+| `web check` | `/world web check` | 檢查網頁地圖狀態 | `tokaWorlds.admin` 及 `tokaWorlds.edit` |
+| `maintain`、`mark`、`regen`、`restore` 等 | 見[區塊重生](#區塊重生) | 區塊重生與備份還原 | `tokaWorlds.admin` |
+| `proposals`、`approve`、`reject`、`point` | 見[網頁地圖](#網頁地圖) | 網頁提案與定位點 | `tokaWorlds.admin` |
+| `biome`、`palette` | 見[生物群系自動修復](#生物群系自動修復)、[調色盤全面掃描](#調色盤全面掃描) | 背景修復工作 | `tokaWorlds.admin` |
 
 | 權限 | 說明 | 預設 |
 | --- | --- | --- |
 | `tokaWorlds.use` | 使用 `/world return` | 所有人 |
 | `tokaWorlds.admin` | 世界管理 | OP |
+| `tokaWorlds.edit` | 常駐代碼、網頁地圖檢查；產生的臨時代碼可修改道路規劃 | OP |
 
 建議流程：`rename A B` → `plan` → `check` → `confirm 30`。每位管理員有各自的待辦；伺服器預設世界不能線上停用或更名；執行中途失敗會停止，已完成的項目保留；重新啟動後待辦需重新檢查與確認。
 
@@ -81,7 +87,7 @@
 
 ## 設定 config.yml
 
-變更後需重新啟動。
+`/world reload` 重新讀取語言與多數數值；世界載入、儲存、網頁伺服器與各項開關（`enabled`）需重新啟動。其餘選項說明寫在檔案內。
 
 | key | 預設 | 說明 |
 | --- | --- | --- |
@@ -97,11 +103,11 @@
 
 ## 生物群系自動修復
 
-轉換自舊版地圖的世界，生物群系常全是海洋。在 `biome-repair.worlds` 列出世界後，伺服器無人時依地表方塊逐區塊推測並寫回，原資料備份在 `plugins/tokaWorlds/biome-repair/<世界>/`。用 `/world biome status｜pause｜resume｜restore <世界>` 查看與控制。
+轉換自舊版地圖的世界，生物群系常全是海洋。將 `biome-repair.enabled` 設為 `true` 並在 `biome-repair.worlds` 列出世界後，伺服器無人時依地表方塊逐區塊推測並寫回，原資料備份在 `plugins/tokaWorlds/biome-repair/<世界>/`。用 `/world biome status｜pause｜resume｜restore <世界>` 查看與控制。
 
 ## 調色盤全面掃描
 
-在 `palette-repair.worlds` 列出世界後，逐區塊載入並把核心整理過調色盤的區塊存回。需要「讀取時整理調色盤」的核心，否則改寫數為 0。**不備份區塊內容**，要備份請先複製整個世界資料夾。用 `/world palette status｜pause｜resume` 查看與控制。
+預設關閉。將 `palette-repair.enabled` 設為 `true` 並在 `palette-repair.worlds` 列出世界後，逐區塊載入並把核心整理過調色盤的區塊存回。需要「讀取時整理調色盤」的核心，否則改寫數為 0。**不備份區塊內容**，要備份請先複製整個世界資料夾。用 `/world palette status｜pause｜resume` 查看與控制。
 
 ## 疑難排解
 

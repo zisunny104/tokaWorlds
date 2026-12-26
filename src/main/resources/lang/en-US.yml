@@ -212,7 +212,6 @@ err:
   permissionRemoved: "The permission to run this was removed"
   returnPending: "A player still has an unfinished return record: ${0}"
   playerNotMoved: "A player was not moved out: ${0}"
-  noWorlds: "There are no worlds to manage"
   playerOnly: "This can only be used in game"
   resendRunning: "A resend of yours is still running; wait for it to finish"
   unknownLink: "Unknown link option"
@@ -630,5 +629,4 @@ registration:
 entry:
   description: 'World management, batch renaming, linked data and legacy item conversion.'
   help: '/world help View commands'
-  playerOnly: 'This command is only available in game.'
   admin: '/world admin Open administration'

@@ -150,7 +150,6 @@ final class BiomeService {
 
     /** Reads chunk keys (x, z little-endian, then tag ',' or 'v') through the provider's database object. */
     static final class Scanner {
-        static long[] keys(Object provider) throws Exception { return keys(provider, 0); }
         static long[] keys(Object provider, int dimension) throws Exception {
             var field = provider.getClass().getDeclaredField("db");
             field.setAccessible(true);
@@ -172,7 +171,6 @@ final class BiomeService {
             return found.stream().mapToLong(Long::longValue).toArray();
         }
         static final long NONE = Long.MIN_VALUE;
-        static long chunkOf(byte[] key) { return chunkOf(key, 0); }
         /** Overworld keys are x, z, tag (9 bytes); other dimensions add the dimension as a little-endian int before the tag (13 bytes). */
         static long chunkOf(byte[] key, int dimension) {
             int tag = dimension == 0 ? 8 : 12;
